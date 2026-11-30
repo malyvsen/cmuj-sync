@@ -20,9 +20,13 @@ tasks:
 
   fix:
     desc: Apply safe formatting and lint fixes
+    deps: [init]
+    vars:
+      PROJECTS:
+        sh: find . -mindepth 2 -name Taskfile.yml -exec dirname {} \;
     cmds:
-      - uv run --no-sync ruff check --fix .
-      - uv run --no-sync ruff format .
+      - for: { var: PROJECTS, as: PROJECT }
+        cmd: task -d {{.PROJECT}} fix
 
   prereqs:
     desc: Check that required programs are installed
