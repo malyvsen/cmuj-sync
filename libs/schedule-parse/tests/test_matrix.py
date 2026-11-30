@@ -362,7 +362,25 @@ def test_duplicate_swatch_colors_raise_ambiguous(source):
         parse_year_matrix(data, source)
 
 
+def test_shifted_label_column_names_the_constant(source):
+    doc = pymupdf.open()
+    page = doc.new_page(width=700, height=300)
+    for i, line in enumerate([["Grupa \\ Tydzień", "1", "2"], ["8", "", ""]]):
+        x = 200.0
+        for j, cell in enumerate(line):
+            width = 90.0 if j == 0 else 40.0
+            box = pymupdf.Rect(x, 20 + 26 * i, x + width, 20 + 26 * (i + 1))
+            page.draw_rect(box, color=(0, 0, 0))
+            page.insert_textbox(_inner(box), cell)
+            x += width
+    page.draw_rect(pymupdf.Rect(25, 100, 95, 114), fill=NEURO_GREEN)
+    page.insert_textbox(pymupdf.Rect(120, 96, 400, 118), "Neurologia")
+    with pytest.raises(ValueError, match="LABEL_COLUMN_X"):
+        parse_year_matrix(doc.tobytes(), source)
+
+
 def test_empty_morning_grid_warns(source, caplog):
+    # Blank elective weeks (weeks 15/34 on the real IV-rok matrix) emit nothing.
     data = matrix_pdf([["Grupa \\ Tydzień", "1"], ["8", ""]])
     with caplog.at_level("WARNING"):
         assert parse_year_matrix(data, source) == []

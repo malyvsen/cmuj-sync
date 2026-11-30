@@ -11,14 +11,26 @@ import pymupdf
 
 _RANGE = re.compile(r"^(\d+)\s*[–—-]\s*(\d+)$")
 
+# Geometry tunables in PDF points unless noted. They mirror the current matrix
+# PDF's layout; a restyled file trips the loud errors below instead of silently
+# misreading tables. Do not auto-tune them: re-measure against the new file
+# (see the fixture builders in tests/test_extract.py).
 # A Gr. cell starts an afternoon header; matrix.py re-checks each weekday label
 # against its own teaching-weekday map and fails loudly when unknown.
 _GR_LABEL = "gr."
 _WEEKDAY_FOLDS = frozenset({"pn", "wt", "sr", "czw", "pt", "sob", "nd", "niedz"})
 
-# Afternoon grids are Gr. plus one to five weekday columns.
+# Afternoon grids are Gr. plus one to five weekday columns; wider headers read
+# only their first five weekdays, so a future Saturday column would go silent.
 _MAX_AFTERNOON_WEEKDAYS = 5
+# Vertical slack for pairing words into captions and captions to grids: smaller
+# misses real pairs through font noise, larger pairs unrelated lines above.
 _Y_TOLERANCE = 2.0
+# A subject fill is at most two rectangle subpaths (one cell, sometimes two for
+# merged rows); more means table gridlines, which carry no subject.
+_MAX_FILL_SUBPATHS = 2
+# Fills smaller than this are rules and glyph fragments, not cells.
+_MIN_FILL_SIZE = 2.0
 
 
 @dataclass(frozen=True)
@@ -123,6 +135,8 @@ def matrix_afternoon_grids(pdf_bytes: bytes) -> list[AfternoonGrid]:
     for page_number in range(len(document)):
         page = document[page_number]
         captions = _week_captions(page.get_text("words"))
+        # Detection order is not layout order; read side-by-side grids left to
+        # right so captions pair with the grid below them, not a neighbor.
         tables = sorted(page.find_tables(), key=lambda table: table.bbox[0])
         for table_number, table in enumerate(tables):
             text = table.extract()
@@ -172,7 +186,7 @@ def page_graphics(pdf_bytes: bytes, page_number: int) -> tuple[list[Word], list[
     ]
     fills: list[Fill] = []
     for order, drawing in enumerate(page.get_drawings()):
-        if drawing["fill"] is None or len(drawing["items"]) > 2:
+        if drawing["fill"] is None or len(drawing["items"]) > _MAX_FILL_SUBPATHS:
             continue
         raw = drawing["fill"]
         color: tuple[float, float, float] = (
@@ -184,7 +198,7 @@ def page_graphics(pdf_bytes: bytes, page_number: int) -> tuple[list[Word], list[
             if item[0] != "re":
                 continue
             rect = item[1]
-            if rect.width < 2 or rect.height < 2:
+            if rect.width < _MIN_FILL_SIZE or rect.height < _MIN_FILL_SIZE:
                 continue
             fills.append(Fill(rect.x0, rect.y0, rect.x1, rect.y1, color, order))
     return words, fills
@@ -324,7 +338,11 @@ def _caption_range(
     page: int,
     table: int,
 ) -> tuple[int, int]:
-    """The caption overlapping a grid most from above; grids need captions."""
+    """The caption overlapping a grid most from above; grids need captions.
+
+    Overlaps are measured in PDF points; pairing the wrong caption fans
+    sessions out across the wrong teaching weeks.
+    """
     grid_x0, grid_x1, grid_top = span
     best: tuple[tuple[float, float], tuple[int, int]] | None = None
     for caption_x0, caption_x1, caption_bottom, start, end in captions:
@@ -338,7 +356,8 @@ def _caption_range(
             best = (key, (start, end))
     if best is None:
         raise ValueError(
-            f"page {page} table {table}: afternoon grid has no tydzień caption"
+            f"page {page} table {table}: afternoon grid has no tydzień caption "
+            f"(no caption overlaps from above within _Y_TOLERANCE={_Y_TOLERANCE}pt)"
         )
     return best[1]
 

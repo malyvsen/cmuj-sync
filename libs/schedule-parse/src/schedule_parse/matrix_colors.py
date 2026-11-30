@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import logging
+import math
 import re
 import statistics
 from dataclasses import dataclass
@@ -14,15 +15,37 @@ logger = logging.getLogger(__name__)
 
 _GROUP_PATTERN = re.compile(r"^\d+$")
 
+# Geometry tunables in PDF points unless noted. They mirror the current matrix
+# PDF's layout; a restyled file trips the loud errors below instead of silently
+# misassigning cells. Do not auto-tune them: re-measure against the new file
+# (see the fixture builders in tests/test_matrix.py).
+# Right edge of the group-label column: labels at or beyond this x fail the
+# label-geometry gate instead of matching the wrong column.
 LABEL_COLUMN_X = 115.0
+# Right edge of the legend-text band: labels at or beyond this x are matrix
+# cells, not legend entries.
 LEGEND_TEXT_X_MAX = 400.0
+# Legend swatch width range: narrower is a rule fragment, wider is a cell fill.
 SWATCH_MIN_WIDTH = 10.0
 SWATCH_MAX_WIDTH = 300.0
+# Legend swatch height range: flatter is a rule, taller is a cell fill.
 SWATCH_MIN_HEIGHT = 8.0
 SWATCH_MAX_HEIGHT = 30.0
+# Minimum week integers sharing one row band to count as the header: fewer is
+# a data row, not the header.
 MIN_HEADER_WEEKS = 2
+# Euclidean RGB distance (0-1.732) beyond which a cell fill matches no legend
+# entry: raise instead of guessing the subject.
 UNKNOWN_COLOR_DISTANCE = 0.05
+# Minimum gap between the two nearest legend distances that still counts as a
+# clear winner: closer means the swatches are indistinguishable in print.
 AMBIGUOUS_COLOR_GAP = 0.02
+# y0 rounding precision for banding words into rows: coarser merges adjacent
+# rows, finer splits one row into several bands.
+ROW_Y_PRECISION = 1
+# Fallback row pitch when a single group row gives no measurable gap: only
+# positions the matrix/legend split, never cell assignment.
+DEFAULT_ROW_PITCH = 14.0
 
 
 @dataclass(frozen=True)
@@ -52,9 +75,9 @@ def color_assignments(
 ) -> list[ColorAssignment]:
     """Map empty-text teaching cells to legend subjects via cell fills.
 
-    Text in a cell wins, so only empty cells are resolved here; blank cells
-    (elective weeks with neither text nor fill, like weeks 15/34 on the real
-    IV-rok matrix) emit nothing, while non-teaching columns stay silent.
+    Text in a cell wins, so only empty cells are resolved here; blank elective
+    cells (neither text nor fill) emit nothing, while non-teaching columns
+    stay silent.
     """
     if not column_weeks or not fills:
         return []
@@ -63,6 +86,15 @@ def color_assignments(
         return []
     row_centers = dict(_group_row_centers(words))
     if not row_centers:
+        if any(
+            row and row[0] and _GROUP_PATTERN.match(str(row[0]).strip())
+            for row in grid.rows
+        ):
+            raise ValueError(
+                f"page {grid.page} table {grid.table}: "
+                "group rows present but no label geometry "
+                f"(nothing left of LABEL_COLUMN_X={LABEL_COLUMN_X}pt)"
+            )
         return []
     swatches = _legend_swatches(words, fills, _matrix_bottom(row_centers))
     if not swatches:
@@ -75,7 +107,8 @@ def color_assignments(
         if label not in row_centers:
             raise ValueError(
                 f"page {grid.page} table {grid.table}: "
-                f"group {label!r} has no label geometry"
+                f"group {label!r} has no label geometry "
+                f"(nothing left of LABEL_COLUMN_X={LABEL_COLUMN_X}pt)"
             )
         found.extend(
             _row_assignments(
@@ -114,7 +147,8 @@ def _row_assignments(
         if week not in week_centers:
             raise ValueError(
                 f"page {grid.page} table {grid.table}: "
-                f"teaching week {week} has no header geometry"
+                f"teaching week {week} has no header geometry "
+                f"(need {MIN_HEADER_WEEKS} week integers on one row band)"
             )
         color = _fill_at(fills, week_centers[week], center_y)
         if color is None:
@@ -142,7 +176,7 @@ def _teaching_band_centers(words: list[Word]) -> dict[int, float]:
     anchors: dict[float, list[tuple[float, int]]] = {}
     for word in words:
         if word.text.isdigit():
-            anchors.setdefault(round(word.y0, 1), []).append(
+            anchors.setdefault(round(word.y0, ROW_Y_PRECISION), []).append(
                 ((word.x0 + word.x1) / 2, int(word.text))
             )
     header = _pick_header_row(anchors)
@@ -179,7 +213,7 @@ def _matrix_bottom(row_centers: dict[str, float]) -> float:
     """Y below the last group row separating the matrix from its legend."""
     centers = sorted(row_centers.values())
     gaps = [later - earlier for earlier, later in itertools.pairwise(centers)]
-    pitch = statistics.median(gaps) if gaps else 14.0
+    pitch = statistics.median(gaps) if gaps else DEFAULT_ROW_PITCH
     return centers[-1] + pitch / 2
 
 
@@ -232,18 +266,31 @@ def _match_color(
 ) -> str:
     """Nearest legend subject for a cell fill, loud on unknown or tied colors."""
     ranked = sorted(
-        (sum((a - b) ** 2 for a, b in zip(color, swatch.color)), index)
+        (_rgb_distance(color, swatch.color), index)
         for index, swatch in enumerate(swatches)
     )
     best_distance, best_index = ranked[0]
-    if best_distance > UNKNOWN_COLOR_DISTANCE**2:
+    nearest = ", ".join(
+        f"{swatches[index].subject!r} ({distance:.3f})"
+        for distance, index in ranked[:3]
+    )
+    if best_distance > UNKNOWN_COLOR_DISTANCE:
         raise ValueError(
             f"page {grid.page} table {grid.table}: "
-            f"unknown morning color {color!r} at group {group} week {week}"
+            f"unknown morning color {color!r} at group {group} week {week}; "
+            f"nearest legend entries: {nearest}"
         )
-    if len(ranked) > 1 and ranked[1][0] - best_distance < AMBIGUOUS_COLOR_GAP**2:
+    if len(ranked) > 1 and ranked[1][0] - best_distance < AMBIGUOUS_COLOR_GAP:
         raise ValueError(
             f"page {grid.page} table {grid.table}: "
-            f"ambiguous morning color {color!r} at group {group} week {week}"
+            f"ambiguous morning color {color!r} at group {group} week {week}; "
+            f"nearest legend entries: {nearest}"
         )
     return swatches[best_index].subject
+
+
+def _rgb_distance(
+    first: tuple[float, float, float], second: tuple[float, float, float]
+) -> float:
+    """Euclidean distance between two RGB triples."""
+    return math.sqrt(sum((a - b) ** 2 for a, b in zip(first, second)))
