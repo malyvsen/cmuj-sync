@@ -1,0 +1,76 @@
+# Pinned CMUJ sources for 2026/2027, probed 2026-11-30. Never commit downloads.
+sources:
+  - key: master-index
+    url: https://wl.cm.uj.edu.pl/dydaktyka/kierunek-lekarski
+    kind: master-index
+    academic_year: "2026/2027"
+    groups: []
+    note: Defines which year file vs Interna/Chirurgia/Kardiologia override applies.
+
+  - key: year-IV-2026-2027
+    url: https://wl.cm.uj.edu.pl/cm/uploads/2026/08/IV-rok_2026-2027.pdf
+    kind: rotation-matrix
+    academic_year: "2026/2027"
+    groups: []
+    note: Block rotation matrix, group rows by teaching-week columns.
+
+  - key: neurology-rozpis-wl-8-11
+    url: https://neurologia.wl.uj.edu.pl/documents/24927662/100253714/Rozpis+zaje%CC%A8c%CC%81+z+grupami+WL+8+i+1+1+%282%29+-+wersja+dla+studento%CC%81w.xlsx/ecdccd31-f14a-4d85-9896-d976bb32d8eb
+    kind: neurology-rozpis
+    academic_year: "2026/2027"
+    groups:
+      - 8A
+      - 8B
+      - 8C
+      - 9A
+      - 9B
+      - 9C
+      - 10A
+      - 10B
+      - 10C
+      - 11A
+      - 11B
+      - 11C
+    note: Link says WL 8 i 11; row-3 subgroup headers are the truth.
+
+  - key: kalendarz-2026-2027-5day
+    url: https://wl.cm.uj.edu.pl/cm/uploads/2026/08/Kalendarz_2026-2027.pdf
+    kind: kalendarz
+    academic_year: "2026/2027"
+    groups: []
+    note: 5-day teaching weeks for years I, II, IV, V.
+
+  - key: kalendarz-2026-2027-4day
+    url: https://wl.cm.uj.edu.pl/cm/uploads/2026/08/Kalendarz_2026-2027_IIIrok_IVrokinterna-1.pdf
+    kind: kalendarz
+    academic_year: "2026/2027"
+    groups: []
+    note: 4-day teaching weeks for year III and year IV interna block.
+
+  - key: kalendarz-2026-2027-cyclic-5day
+    url: https://wl.cm.uj.edu.pl/cm/uploads/2026/08/Kalendarz_2026-2027_cykliczny_tygodnie.pdf
+    kind: kalendarz
+    academic_year: "2026/2027"
+    groups: []
+    note: Cyclic schedule in 5-day teaching weeks.
+
+  - key: kalendarz-2026-2027-cyclic-4day
+    url: https://wl.cm.uj.edu.pl/cm/uploads/2026/08/Kalendarz_2026-2027_cykliczny_tygodnie_IIIrok_IVrokinterna.pdf
+    kind: kalendarz
+    academic_year: "2026/2027"
+    groups: []
+    note: Cyclic schedule in 4-day teaching weeks.
+
+  - key: kalendarz-2026-2027-vi-al
+    url: https://wl.cm.uj.edu.pl/cm/uploads/2026/08/Kalendarz_2026-2027_VIrok_AL.pdf
+    kind: kalendarz
+    academic_year: "2026/2027"
+    groups: []
+    note: Year VI A-L path.
+
+  - key: kalendarz-2026-2027-vi-mz
+    url: https://wl.cm.uj.edu.pl/cm/uploads/2026/08/Kalendarz_2026-2027_VIrok_MZ.pdf
+    kind: kalendarz
+    academic_year: "2026/2027"
+    groups: []
+    note: Year VI M-Z path.

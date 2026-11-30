@@ -3,7 +3,7 @@ name = "cmuj-sources"
 version = "0.1.0"
 description = "Where CMUJ files come from: pinned source registry and cached download."
 requires-python = ">=3.15"
-dependencies = []
+dependencies = ["pyyaml>=6.0"]
 
 [build-system]
 requires = ["hatchling"]
