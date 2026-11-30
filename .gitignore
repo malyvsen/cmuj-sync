@@ -6,3 +6,5 @@ __pycache__/
 .venv/
 *.py[codz]
 data/raw/
+credentials.json
+token.json

@@ -3,7 +3,15 @@ name = "gcal-push"
 version = "0.1.0"
 description = "Where events go: local-only Google Calendar upsert."
 requires-python = ">=3.15"
-dependencies = []
+dependencies = [
+    "calendar-types",
+    "google-api-python-client>=2.0",
+    "google-auth>=2.0",
+    "google-auth-oauthlib>=1.2",
+]
+
+[tool.uv.sources]
+calendar-types = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

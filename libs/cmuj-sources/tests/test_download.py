@@ -4,7 +4,7 @@ from typing import Any, ClassVar
 
 import pytest
 
-from cmuj_sources import FetchError, fetch, fetch_source
+from cmuj_sources import FetchError, fetch, fetch_source, find_cached
 
 BODY_V1 = b"first-version-bytes"
 BODY_V2 = b"second-version-bytes"
@@ -86,6 +86,14 @@ def test_fetch_connection_error_has_no_status(tmp_path):
     with pytest.raises(FetchError) as exc_info:
         fetch("http://127.0.0.1:1/unreachable.pdf", cache_dir=tmp_path)
     assert exc_info.value.status is None
+
+
+def test_find_cached_locates_downloads_without_network(stub, tmp_path):
+    url = f"{stub}/IV-rok.pdf"
+    assert find_cached(url, cache_dir=tmp_path) is None
+    fetch(url, cache_dir=tmp_path)
+    cached = find_cached(url, cache_dir=tmp_path)
+    assert cached is not None and cached.read_bytes() == BODY_V1
 
 
 def test_fetch_source_resolves_registry_key(stub, tmp_path):

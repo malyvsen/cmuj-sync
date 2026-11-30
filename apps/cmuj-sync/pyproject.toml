@@ -3,7 +3,15 @@ name = "cmuj-sync-cli"
 version = "0.1.0"
 description = "Console CLI wiring fetch, parse, and push for the CMUJ to Google Calendar sync."
 requires-python = ">=3.15"
-dependencies = []
+dependencies = [
+    "calendar-types",
+    "cmuj-sources",
+    "gcal-push",
+    "schedule-parse",
+]
+
+[project.scripts]
+cmuj-sync = "cmuj_sync.cli:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -11,3 +19,9 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/cmuj_sync"]
+
+[tool.uv.sources]
+calendar-types = { workspace = true }
+cmuj-sources = { workspace = true }
+gcal-push = { workspace = true }
+schedule-parse = { workspace = true }

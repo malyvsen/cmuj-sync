@@ -39,6 +39,17 @@ def fetch_source(
     return fetch(get_source(key, registry).url, cache_dir=cache_dir)
 
 
+def find_cached(
+    url: str,
+    *,
+    cache_dir: Path | None = None,
+) -> Path | None:
+    """Locate cached bytes for url without touching the network, if present."""
+    directory = Path(cache_dir) if cache_dir is not None else DEFAULT_CACHE_DIR
+    target = _cache_path(url, directory)
+    return target if target.exists() else None
+
+
 def fetch(url: str, *, cache_dir: Path | None = None) -> bytes:
     """Download url once, then serve it from the on-disk cache with revalidation."""
     directory = Path(cache_dir) if cache_dir is not None else DEFAULT_CACHE_DIR
