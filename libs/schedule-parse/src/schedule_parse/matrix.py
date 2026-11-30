@@ -158,7 +158,7 @@ class _TeachingColumn:
 def parse_year_matrix(data: bytes, source: Source) -> list[Event]:
     """Parse an IV-rok style rotation matrix into per-date block placeholders."""
     config = _resolve_config(source)
-    calendar = load_default_calendar()
+    calendar = load_default_calendar(source.academic_year)
     grids = matrix_week_grids(data)
     afternoon = matrix_afternoon_grids(data)
     _validate_groups(grids, afternoon, source)

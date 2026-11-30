@@ -17,7 +17,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "list-sources":
         for source in list_sources(args.registry):
             groups = ",".join(source.groups) if source.groups else "-"
-            print(f"{source.key} [{source.kind}] {source.url} (groups: {groups})")
+            marker = " (current)" if source.current else ""
+            print(
+                f"{source.key} [{source.kind}]{marker} {source.url} (groups: {groups})"
+            )
     return 0
 
 

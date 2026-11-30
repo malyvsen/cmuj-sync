@@ -1,4 +1,13 @@
-# Pinned CMUJ sources for 2026/2027, probed 2026-11-30. Never commit downloads.
+# Pinned CMUJ sources. Never commit downloads.
+#
+# Re-pinning for a new academic year:
+# - Probe the master-index page for the new year's matrix and Kalendarz links,
+#   and each department page for its new Rozpis file.
+# - Record in `note`: the probe date, what the link text said, and which row
+#   is the group truth when the link text disagrees with the sheet headers.
+# - Move `current: true` to the new year's neurology-rozpis and
+#   rotation-matrix entries; `cmuj-sync` defaults follow the marker, so pass
+#   --key/--file to reach any non-current entry.
 sources:
   - key: master-index
     url: https://wl.cm.uj.edu.pl/dydaktyka/kierunek-lekarski
@@ -12,6 +21,7 @@ sources:
     kind: rotation-matrix
     academic_year: "2026/2027"
     year: "IV"
+    current: true
     groups: []
     note: Block rotation matrix, group rows by teaching-week columns.
 
@@ -21,6 +31,7 @@ sources:
     academic_year: "2026/2027"
     year: "IV"
     subject: Neurologia
+    current: true
     groups:
       - 8A
       - 8B

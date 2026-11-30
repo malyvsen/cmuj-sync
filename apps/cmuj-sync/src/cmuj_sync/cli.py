@@ -21,9 +21,9 @@ from schedule_parse import PARSERS
 logger = logging.getLogger(__name__)
 
 FORMATS = tuple(PARSERS)
-DEFAULT_KEYS = {
-    "neurology": "neurology-rozpis-wl-8-11",
-    "harmonogram": "year-IV-2026-2027",
+FORMAT_KINDS = {
+    "neurology": "neurology-rozpis",
+    "harmonogram": "rotation-matrix",
 }
 
 
@@ -109,7 +109,7 @@ def run_push(args: argparse.Namespace) -> int:
 
 def load_events(args: argparse.Namespace) -> list[Event]:
     """Parse events from --file or the offline cache (never the network)."""
-    key = args.key or DEFAULT_KEYS[args.source]
+    key = args.key or default_key(args.source)
     source = get_source(key)
     _ensure_known_group(source, args.group)
     if args.file is not None:
@@ -123,6 +123,22 @@ def load_events(args: argparse.Namespace) -> list[Event]:
             )
         data = cached.read_bytes()
     return PARSERS[args.source](data, source)
+
+
+def default_key(source_format: str) -> str:
+    """Current registry key for one CLI format, following the `current` marker."""
+    kind = FORMAT_KINDS[source_format]
+    current = [
+        source.key
+        for source in list_sources()
+        if source.kind == kind and source.current
+    ]
+    if len(current) != 1:
+        raise ValueError(
+            f"registry must mark exactly one current {kind} source "
+            f"(--key/--file to override): found {current}"
+        )
+    return current[0]
 
 
 def _ensure_known_group(source: Source, group: str) -> None:

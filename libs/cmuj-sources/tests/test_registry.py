@@ -19,7 +19,10 @@ def test_default_registry_pins_expected_sources():
     assert neurology.groups == ("8A", "8B", "8C", "11A", "11B", "11C")
     assert neurology.year == "IV"
     assert neurology.subject == "Neurologia"
+    assert neurology.current is True
     assert by_key["year-IV-2026-2027"].year == "IV"
+    assert by_key["year-IV-2026-2027"].current is True
+    assert by_key["kalendarz-2026-2027-5day"].current is False
     assert by_key["year-IV-2026-2027"].subject == ""
 
 
@@ -109,6 +112,55 @@ def test_rejects_non_http_url(tmp_path):
         '    academic_year: "2026/2027"\n',
     )
     with pytest.raises(ValueError, match="non-HTTP"):
+        list_sources(path)
+
+
+def test_current_marker_defaults_to_false(tmp_path):
+    path = write_registry(
+        tmp_path,
+        "sources:\n"
+        "  - key: m\n"
+        "    url: https://example.test/m.pdf\n"
+        "    kind: rotation-matrix\n"
+        '    academic_year: "2026/2027"\n'
+        '    year: "IV"\n',
+    )
+    (source,) = list_sources(path)
+    assert source.current is False
+
+
+def test_duplicate_current_kind_rejected(tmp_path):
+    path = write_registry(
+        tmp_path,
+        "sources:\n"
+        "  - key: old\n"
+        "    url: https://example.test/old.pdf\n"
+        "    kind: rotation-matrix\n"
+        '    academic_year: "2026/2027"\n'
+        '    year: "IV"\n'
+        "    current: true\n"
+        "  - key: new\n"
+        "    url: https://example.test/new.pdf\n"
+        "    kind: rotation-matrix\n"
+        '    academic_year: "2027/2028"\n'
+        '    year: "IV"\n'
+        "    current: true\n",
+    )
+    with pytest.raises(ValueError, match="duplicate current"):
+        list_sources(path)
+
+
+def test_rejects_non_bool_current(tmp_path):
+    path = write_registry(
+        tmp_path,
+        "sources:\n"
+        "  - key: m\n"
+        "    url: https://example.test/m.pdf\n"
+        "    kind: kalendarz\n"
+        '    academic_year: "2026/2027"\n'
+        '    current: "yes"\n',
+    )
+    with pytest.raises(TypeError, match="current"):
         list_sources(path)
 
 

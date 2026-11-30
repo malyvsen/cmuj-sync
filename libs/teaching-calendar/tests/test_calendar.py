@@ -8,7 +8,7 @@ from teaching_calendar import UnknownWeekError, load_default_calendar, week_date
 
 @pytest.fixture()
 def calendar():
-    return load_default_calendar()
+    return load_default_calendar("2026/2027")
 
 
 def test_week_1_starts_first_friday_of_october(calendar):
@@ -68,10 +68,13 @@ def test_loader_rejects_bad_excerpts(tmp_path):
     )
     good = tmp_path / "good.yaml"
     good.write_text(base, encoding="utf-8")
-    assert week_dates(load_default_calendar(good), "five_day", 1) == [date(2026, 10, 2)]
+    assert week_dates(load_default_calendar("2026/2027", good), "five_day", 1) == [
+        date(2026, 10, 2)
+    ]
 
     duplicated = tmp_path / "duplicated.yaml"
     duplicated.write_text(
+        "academic_year: '2026/2027'\n"
         "weeks:\n"
         "  - system: five_day\n"
         "    week: 1\n"
@@ -82,24 +85,42 @@ def test_loader_rejects_bad_excerpts(tmp_path):
         encoding="utf-8",
     )
     with pytest.raises(ValueError, match="duplicate"):
-        load_default_calendar(duplicated)
+        load_default_calendar("2026/2027", duplicated)
 
     bad_system = tmp_path / "bad_system.yaml"
     bad_system.write_text(base.replace("five_day", "six_day"), encoding="utf-8")
     with pytest.raises(ValueError, match="unknown system"):
-        load_default_calendar(bad_system)
+        load_default_calendar("2026/2027", bad_system)
 
     no_dates = tmp_path / "no_dates.yaml"
     no_dates.write_text(
-        "weeks:\n  - system: five_day\n    week: 1\n    dates: []\n",
+        "academic_year: '2026/2027'\n"
+        "weeks:\n"
+        "  - system: five_day\n"
+        "    week: 1\n"
+        "    dates: []\n",
         encoding="utf-8",
     )
     with pytest.raises(ValueError, match="no dates"):
-        load_default_calendar(no_dates)
+        load_default_calendar("2026/2027", no_dates)
 
 
 def test_loader_rejects_non_mapping(tmp_path):
     not_mapping = tmp_path / "not_mapping.yaml"
     not_mapping.write_text("- just\n- a\n- list\n", encoding="utf-8")
     with pytest.raises(TypeError, match="mapping"):
-        load_default_calendar(not_mapping)
+        load_default_calendar("2026/2027", not_mapping)
+
+
+def test_loader_rejects_unpinned_academic_year():
+    with pytest.raises(ValueError) as excinfo:
+        load_default_calendar("2027/2028")
+    message = str(excinfo.value)
+    assert "2027/2028" in message
+    assert "2026/2027" in message
+    assert "Kalendarz_2027-2028" in message
+
+
+def test_loader_rejects_malformed_academic_year():
+    with pytest.raises(ValueError, match="invalid academic year"):
+        load_default_calendar("2026-2027")

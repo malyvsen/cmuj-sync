@@ -27,6 +27,8 @@ class Source:
     note: str = ""
     year: str = ""
     subject: str = ""
+    # Exactly one source per kind may be current; CLI defaults follow the marker.
+    current: bool = False
     # Rotation-matrix overrides; empty means the parser's built-in defaults.
     subject_codes: dict[str, str] = field(default_factory=dict)
     session_labels: tuple[str, ...] = ()
@@ -68,11 +70,19 @@ def _parse(data: Any) -> list[Source]:
         raise TypeError("registry must be a mapping with a 'sources' list")
     sources: list[Source] = []
     seen: set[str] = set()
+    current_by_kind: dict[str, str] = {}
     for entry in data["sources"]:
         source = _parse_entry(entry)
         if source.key in seen:
             raise ValueError(f"duplicate source key: {source.key}")
         seen.add(source.key)
+        if source.current:
+            if source.kind in current_by_kind:
+                raise ValueError(
+                    f"duplicate current source for kind {source.kind!r}: "
+                    f"{current_by_kind[source.kind]!r} and {source.key!r}"
+                )
+            current_by_kind[source.kind] = source.key
         sources.append(source)
     return sources
 
@@ -107,6 +117,9 @@ def _parse_entry(entry: Any) -> Source:
     subject = entry.get("subject", "")
     if not isinstance(subject, str):
         raise TypeError(f"source {key!r} has invalid subject: {subject!r}")
+    current = entry.get("current", False)
+    if not isinstance(current, bool):
+        raise TypeError(f"source {key!r} has invalid current: {current!r}")
     raw_codes = entry.get("subject_codes", {})
     if not isinstance(raw_codes, dict) or any(
         not isinstance(code, str)
@@ -148,6 +161,7 @@ def _parse_entry(entry: Any) -> Source:
         note=note,
         year=year,
         subject=subject,
+        current=current,
         subject_codes=dict(raw_codes),
         session_labels=tuple(raw_labels),
         teaching_system=teaching_system,
