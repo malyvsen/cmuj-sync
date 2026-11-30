@@ -3,7 +3,15 @@ name = "schedule-parse"
 version = "0.1.0"
 description = "How files become events: one parsing interface, one module per format."
 requires-python = ">=3.15"
-dependencies = []
+dependencies = [
+    "calendar-types",
+    "cmuj-sources",
+    "openpyxl>=3.1",
+]
+
+[tool.uv.sources]
+calendar-types = { workspace = true }
+cmuj-sources = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

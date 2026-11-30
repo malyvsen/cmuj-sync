@@ -95,7 +95,8 @@ def test_fetch_source_resolves_registry_key(stub, tmp_path):
         "  - key: year-IV\n"
         f"    url: {stub}/IV-rok.pdf\n"
         "    kind: rotation-matrix\n"
-        '    academic_year: "2026/2027"\n',
+        '    academic_year: "2026/2027"\n'
+        '    year: "IV"\n',
         encoding="utf-8",
     )
     assert fetch_source("year-IV", cache_dir=tmp_path, registry=registry) == BODY_V1

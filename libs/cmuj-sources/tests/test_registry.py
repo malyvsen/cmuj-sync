@@ -16,20 +16,9 @@ def test_default_registry_pins_expected_sources():
     )
     neurology = by_key["neurology-rozpis-wl-8-11"]
     assert "neurologia.wl.uj.edu.pl" in neurology.url
-    assert neurology.groups == (
-        "8A",
-        "8B",
-        "8C",
-        "9A",
-        "9B",
-        "9C",
-        "10A",
-        "10B",
-        "10C",
-        "11A",
-        "11B",
-        "11C",
-    )
+    assert neurology.groups == ("8A", "8B", "8C", "11A", "11B", "11C")
+    assert neurology.year == "IV"
+    assert by_key["year-IV-2026-2027"].year == "IV"
 
 
 def test_all_urls_are_https():
@@ -87,9 +76,24 @@ def test_neurology_entry_requires_group_set(tmp_path):
         "  - key: neuro\n"
         "    url: https://example.test/rozpis.xlsx\n"
         "    kind: neurology-rozpis\n"
-        '    academic_year: "2026/2027"\n',
+        '    academic_year: "2026/2027"\n'
+        '    year: "IV"\n',
     )
     with pytest.raises(ValueError, match="group set"):
+        list_sources(path)
+
+
+def test_study_year_required_for_parsed_sources(tmp_path):
+    path = write_registry(
+        tmp_path,
+        "sources:\n"
+        "  - key: neuro\n"
+        "    url: https://example.test/rozpis.xlsx\n"
+        "    kind: neurology-rozpis\n"
+        '    academic_year: "2026/2027"\n'
+        "    groups: [8A]\n",
+    )
+    with pytest.raises(ValueError, match="study year"):
         list_sources(path)
 
 

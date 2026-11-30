@@ -11,6 +11,7 @@ sources:
     url: https://wl.cm.uj.edu.pl/cm/uploads/2026/08/IV-rok_2026-2027.pdf
     kind: rotation-matrix
     academic_year: "2026/2027"
+    year: "IV"
     groups: []
     note: Block rotation matrix, group rows by teaching-week columns.
 
@@ -18,16 +19,11 @@ sources:
     url: https://neurologia.wl.uj.edu.pl/documents/24927662/100253714/Rozpis+zaje%CC%A8c%CC%81+z+grupami+WL+8+i+1+1+%282%29+-+wersja+dla+studento%CC%81w.xlsx/ecdccd31-f14a-4d85-9896-d976bb32d8eb
     kind: neurology-rozpis
     academic_year: "2026/2027"
+    year: "IV"
     groups:
       - 8A
       - 8B
       - 8C
-      - 9A
-      - 9B
-      - 9C
-      - 10A
-      - 10B
-      - 10C
       - 11A
       - 11B
       - 11C
