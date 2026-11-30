@@ -16,12 +16,17 @@ from calendar_types import (
 )
 from cmuj_sources import Source
 from teaching_calendar import (
+    Fill,
     UnknownWeekError,
     WeekGrid,
+    Word,
     load_default_calendar,
     matrix_week_grids,
+    page_graphics,
     week_dates,
 )
+
+from .matrix_colors import color_assignments
 
 logger = logging.getLogger(__name__)
 
@@ -68,10 +73,19 @@ def parse_year_matrix(data: bytes, source: Source) -> list[Event]:
     calendar = load_default_calendar()
     grids = matrix_week_grids(data)
     _validate_groups(grids, source)
+    graphics: dict[int, tuple[list[Word], list[Fill]]] = {}
     events: list[Event] = []
     for grid in grids:
         teaching = _teaching_columns(grid, source, calendar)
-        events.extend(_grid_events(grid, source, teaching))
+        morning = _grid_events(grid, source, teaching)
+        morning.extend(_color_events(grid, source, teaching, graphics, data))
+        if not morning and _has_group_rows(grid):
+            logger.warning(
+                "page %s table %s: group rows present but no morning assignments",
+                grid.page,
+                grid.table,
+            )
+        events.extend(morning)
     return sorted(events)
 
 
@@ -129,6 +143,40 @@ def _reject_real_subjects(grid: WeekGrid, column: int, week: int) -> None:
         logger.warning(
             "skipping non-teaching week %s with session labels %r", week, cells
         )
+
+
+def _has_group_rows(grid: WeekGrid) -> bool:
+    return any(row and _is_group_label(row[0]) for row in grid.rows)
+
+
+def _color_events(
+    grid: WeekGrid,
+    source: Source,
+    teaching: dict[int, _TeachingColumn],
+    graphics: dict[int, tuple[list[Word], list[Fill]]],
+    data: bytes,
+) -> list[Event]:
+    """Morning block events resolved from cell fills via the legend."""
+    if grid.page not in graphics:
+        graphics[grid.page] = page_graphics(data, grid.page)
+    words, fills = graphics[grid.page]
+    valid = {column: resolved.week for column, resolved in teaching.items()}
+    events: list[Event] = []
+    for assignment in color_assignments(words, fills, grid, valid):
+        resolved = teaching[assignment.column]
+        events.extend(
+            _block_events(
+                grid,
+                source,
+                assignment.row,
+                assignment.group,
+                assignment.subject,
+                None,
+                assignment.week,
+                resolved.dates,
+            )
+        )
+    return events
 
 
 def _grid_events(
@@ -224,10 +272,11 @@ def _block_events(
     row_number: int,
     group: str,
     subject: str,
-    code: str,
+    code: str | None,
     week: int,
     dates: list[date],
 ) -> list[Event]:
+    detail = f"kod {code}; " if code else ""
     return [
         Event(
             title=f"{subject} (blok {group})",
@@ -256,7 +305,7 @@ def _block_events(
             group=group,
             year=source.year,
             subject=subject,
-            description=f"Tydzień dydaktyczny {week}; kod {code}; {source.key}",
+            description=f"Tydzień dydaktyczny {week}; {detail}{source.key}",
             location="",
         )
         for day in dates

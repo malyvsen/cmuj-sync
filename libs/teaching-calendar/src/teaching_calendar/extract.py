@@ -21,6 +21,61 @@ class WeekGrid:
     rows: tuple[tuple[str | None, ...], ...]
 
 
+@dataclass(frozen=True)
+class Word:
+    """One text word with its page coordinates."""
+
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+    text: str
+
+
+@dataclass(frozen=True)
+class Fill:
+    """One filled rectangle subpath with its paint order for overlap lookup."""
+
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+    color: tuple[float, float, float]
+    order: int
+
+
+def page_graphics(pdf_bytes: bytes, page_number: int) -> tuple[list[Word], list[Fill]]:
+    """Read one page's words and simple filled rects for color resolution.
+
+    Only drawings of at most two rectangle subpaths are kept, so compound
+    table gridlines are skipped while merged multi-row cell fills survive.
+    """
+    document = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    page = document[page_number]
+    words = [
+        Word(x0, y0, x1, y1, text)
+        for x0, y0, x1, y1, text, *_ in page.get_text("words")
+    ]
+    fills: list[Fill] = []
+    for order, drawing in enumerate(page.get_drawings()):
+        if drawing["fill"] is None or len(drawing["items"]) > 2:
+            continue
+        raw = drawing["fill"]
+        color: tuple[float, float, float] = (
+            round(float(raw[0]), 3),
+            round(float(raw[1]), 3),
+            round(float(raw[2]), 3),
+        )
+        for item in drawing["items"]:
+            if item[0] != "re":
+                continue
+            rect = item[1]
+            if rect.width < 2 or rect.height < 2:
+                continue
+            fills.append(Fill(rect.x0, rect.y0, rect.x1, rect.y1, color, order))
+    return words, fills
+
+
 def matrix_week_grids(pdf_bytes: bytes) -> list[WeekGrid]:
     """Split an IV-rok style matrix into week grids with column alignment.
 

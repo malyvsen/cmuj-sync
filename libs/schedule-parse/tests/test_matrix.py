@@ -184,6 +184,7 @@ def test_hand_built_grid_session_shards_warn_skip(source, monkeypatch, caplog):
         rows=(("8", "E", "OW"),),
     )
     monkeypatch.setattr(matrix_mod, "matrix_week_grids", lambda data: [grid])
+    monkeypatch.setattr(matrix_mod, "page_graphics", lambda data, page: ([], []))
     with caplog.at_level("WARNING"):
         events = parse_year_matrix(b"ignored", source)
     assert events == []
@@ -225,3 +226,138 @@ def test_group_mismatch_fails_fast(source):
     )
     with pytest.raises(ValueError, match="do not match"):
         parse_year_matrix(data, mismatched)
+
+
+NEURO_GREEN = (0.8, 1.0, 0.8)
+LAR_BROWN = (0.776, 0.349, 0.067)
+
+COLOR_HEADER = ["Grupa \\ Tydzień", "1", "2", "16-17", "18", "20"]
+
+
+def color_matrix_pdf(body, legend):
+    """Matrix with cell fills and a swatch legend mirroring the real geometry."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=600, height=420)
+    for j, cell in enumerate(COLOR_HEADER):
+        box = _cell_box(j, 0)
+        page.draw_rect(box, color=(0, 0, 0))
+        page.insert_textbox(_inner(box), cell)
+    for i, (group, cells) in enumerate(body, start=1):
+        box = _cell_box(0, i)
+        page.draw_rect(box, color=(0, 0, 0))
+        page.insert_textbox(_inner(box), group)
+        for j, (text, fill) in enumerate(cells, start=1):
+            box = _cell_box(j, i)
+            if fill is None:
+                page.draw_rect(box, color=(0, 0, 0))
+            else:
+                page.draw_rect(box, color=(0, 0, 0), fill=fill)
+            page.insert_textbox(_inner(box), text)
+    base = 20 + 26 * (len(body) + 2)
+    for k, (fill, label) in enumerate(legend):
+        y = base + 26 * k
+        if fill is not None:
+            page.draw_rect(pymupdf.Rect(25, y + 6, 95, y + 20), fill=fill)
+        page.insert_textbox(pymupdf.Rect(120, y + 2, 400, y + 24), label)
+    return doc.tobytes()
+
+
+def _cell_box(column, row):
+    x0 = 20.0 if column == 0 else 110.0 + 40.0 * (column - 1)
+    x1 = 110.0 if column == 0 else 110.0 + 40.0 * column
+    return pymupdf.Rect(x0, 20 + 26 * row, x1, 20 + 26 * (row + 1))
+
+
+def _inner(box):
+    return pymupdf.Rect(box.x0 + 2, box.y0 + 2, box.x1 - 2, box.y1 - 2)
+
+
+def test_color_cells_resolve_via_legend(source):
+    data = color_matrix_pdf(
+        [
+            (
+                "8",
+                [
+                    ("", NEURO_GREEN),
+                    ("", LAR_BROWN),
+                    ("", None),
+                    ("ses", None),
+                    ("", None),
+                ],
+            ),
+            ("9", [("", LAR_BROWN), ("", None), ("", None), ("", None), ("", None)]),
+        ],
+        [
+            (NEURO_GREEN, "Neurologia"),
+            (LAR_BROWN, "Medycyna pracy"),
+            (None, "EBM"),
+        ],
+    )
+    events = parse_year_matrix(data, source)
+    assert len(events) == 15
+    neuro_8 = [
+        event
+        for event in events
+        if event.group == "8" and event.subject == "Neurologia"
+    ]
+    assert len(neuro_8) == 5
+    assert neuro_8[0].start == datetime(2026, 10, 2, 8, 0, tzinfo=WARSAW_TZ)
+    assert neuro_8[0].end == datetime(2026, 10, 2, 13, 30, tzinfo=WARSAW_TZ)
+    assert neuro_8[0].title == "Neurologia (blok 8)"
+    assert neuro_8[0].source_ref.page == 0
+    assert neuro_8[0].source_ref.table == 0
+    assert neuro_8[0].source_ref.row == 0
+    assert "1" in neuro_8[0].description and "kod" not in neuro_8[0].description
+    praxis = [event for event in events if event.subject == "Medycyna pracy"]
+    assert len(praxis) == 10
+    assert {event.group for event in praxis} == {"8", "9"}
+    assert all(event.start.year == 2026 for event in events)
+
+
+def test_text_code_wins_over_fill(source):
+    data = color_matrix_pdf(
+        [(("8", [("Neu", LAR_BROWN), ("", None), ("", None), ("", None), ("", None)]))],
+        [(NEURO_GREEN, "Neurologia"), (LAR_BROWN, "Medycyna pracy")],
+    )
+    events = parse_year_matrix(data, source)
+    assert len(events) == 5
+    assert {event.subject for event in events} == {"Neurologia"}
+    assert all("kod Neu" in event.description for event in events)
+
+
+def test_unknown_fill_color_raises(source):
+    data = color_matrix_pdf(
+        [
+            (
+                (
+                    "8",
+                    [
+                        ("", (0.5, 0.5, 0.5)),
+                        ("", None),
+                        ("", None),
+                        ("", None),
+                        ("", None),
+                    ],
+                )
+            )
+        ],
+        [(NEURO_GREEN, "Neurologia")],
+    )
+    with pytest.raises(ValueError, match="unknown morning color"):
+        parse_year_matrix(data, source)
+
+
+def test_duplicate_swatch_colors_raise_ambiguous(source):
+    data = color_matrix_pdf(
+        [(("8", [("", NEURO_GREEN), ("", None), ("", None), ("", None), ("", None)]))],
+        [(NEURO_GREEN, "Neurologia"), (NEURO_GREEN, "Duplikat")],
+    )
+    with pytest.raises(ValueError, match="ambiguous morning color"):
+        parse_year_matrix(data, source)
+
+
+def test_empty_morning_grid_warns(source, caplog):
+    data = matrix_pdf([["Grupa \\ Tydzień", "1"], ["8", ""]])
+    with caplog.at_level("WARNING"):
+        assert parse_year_matrix(data, source) == []
+    assert "no morning assignments" in caplog.text

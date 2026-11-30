@@ -1,7 +1,12 @@
 import pymupdf
 import pytest
 
-from teaching_calendar import extract_matrix_weeks, matrix_week_grids
+from teaching_calendar import (
+    Fill,
+    extract_matrix_weeks,
+    matrix_week_grids,
+    page_graphics,
+)
 
 
 def test_week_grids_carry_columns_and_data_rows():
@@ -82,6 +87,20 @@ def test_rejects_non_integer_week_labels():
     pdf = matrix_pdf([(["Tydzien dydaktyczny", "1", "sesja"], ["1", "Neu", "LAR"])])
     with pytest.raises(ValueError, match="unrecognized week label"):
         extract_matrix_weeks(pdf)
+
+
+def test_page_graphics_keeps_simple_fills_with_paint_order():
+    doc = pymupdf.open()
+    page = doc.new_page(width=400, height=200)
+    page.insert_textbox(pymupdf.Rect(20, 20, 200, 40), "Neurologia")
+    page.draw_rect(pymupdf.Rect(20, 60, 100, 80), fill=(0.8, 1.0, 0.8))
+    page.draw_rect(pymupdf.Rect(20, 60, 100, 80), fill=(0.8, 1.0, 0.8))
+    words, fills = page_graphics(doc.tobytes(), 0)
+    assert [word.text for word in words] == ["Neurologia"]
+    assert fills == [
+        Fill(20.0, 60.0, 100.0, 80.0, (0.8, 1.0, 0.8), 0),
+        Fill(20.0, 60.0, 100.0, 80.0, (0.8, 1.0, 0.8), 1),
+    ]
 
 
 def test_real_header_winter_break_spans_stay_candidate_ints():
