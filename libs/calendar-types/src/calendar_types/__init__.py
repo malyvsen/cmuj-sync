@@ -1,0 +1,82 @@
+"""Canonical schedule event model shared by all parsers and the GCal sink."""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date, datetime
+from functools import total_ordering
+from typing import Literal
+from zoneinfo import ZoneInfo
+
+WARSAW_TZ = ZoneInfo("Europe/Warsaw")
+
+TeachingSystem = Literal["five_day", "four_day"]
+TeachingCalendar = Mapping[tuple[TeachingSystem, int], Sequence[date]]
+
+
+@dataclass(frozen=True)
+class SourceRef:
+    """Where an event came from: file URL plus sheet/page/row locator."""
+
+    url: str
+    sheet: str | None = None
+    page: int | None = None
+    row: int | None = None
+
+
+@total_ordering
+@dataclass(frozen=True)
+class Event:
+    """One group-scoped schedule slot; ordering is by start, then end, then id."""
+
+    title: str
+    start: datetime
+    end: datetime
+    source_ref: SourceRef
+    group: str
+    year: str
+    subject: str
+    location: str = ""
+    description: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.title.strip():
+            raise ValueError("Event.title must be non-empty")
+        for label, moment in (("start", self.start), ("end", self.end)):
+            if not isinstance(moment, datetime):
+                raise TypeError(f"Event.{label} must be a datetime")
+            if moment.tzinfo is None or moment.utcoffset() is None:
+                raise ValueError(f"Event.{label} must be timezone-aware")
+        if self.end <= self.start:
+            raise ValueError("Event.end must be after Event.start")
+        if not isinstance(self.source_ref, SourceRef):
+            raise TypeError("Event.source_ref must be a SourceRef")
+        for label in ("group", "year", "subject"):
+            if not getattr(self, label).strip():
+                raise ValueError(f"Event.{label} must be non-empty")
+
+    @property
+    def stable_id(self) -> str:
+        """Deterministic id from source + group + start, for idempotent upserts."""
+        key = "\n".join(
+            (
+                self.source_ref.url,
+                str(self.source_ref.sheet),
+                str(self.source_ref.page),
+                str(self.source_ref.row),
+                self.group,
+                self.start.isoformat(),
+            )
+        )
+        return hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+    def __lt__(self, other: object) -> bool:
+        if not isinstance(other, Event):
+            return NotImplemented
+        return (self.start, self.end, self.stable_id) < (
+            other.start,
+            other.end,
+            other.stable_id,
+        )

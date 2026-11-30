@@ -1,0 +1,103 @@
+from datetime import datetime
+
+import pytest
+
+from calendar_types import WARSAW_TZ, Event, SourceRef
+
+
+def make_event(
+    title: str = "Neurologia seminarium: Układ ruchowy",
+    start: datetime = datetime(2026, 10, 2, 8, 30, tzinfo=WARSAW_TZ),
+    end: datetime = datetime(2026, 10, 2, 10, 0, tzinfo=WARSAW_TZ),
+    source_ref: SourceRef | None = None,
+    group: str = "8A",
+    year: str = "IV",
+    subject: str = "Neurologia",
+) -> Event:
+    return Event(
+        title=title,
+        start=start,
+        end=end,
+        source_ref=source_ref
+        if source_ref is not None
+        else SourceRef(url="https://example.test/rozpis.xlsx", sheet="Gr 1", row=4),
+        group=group,
+        year=year,
+        subject=subject,
+    )
+
+
+def test_stable_id_is_deterministic_across_rebuilds():
+    assert make_event().stable_id == make_event().stable_id
+
+
+def test_stable_id_changes_with_source_group_or_start():
+    base = make_event()
+    assert make_event(group="8B").stable_id != base.stable_id
+    assert (
+        make_event(
+            start=datetime(2026, 10, 2, 10, 15, tzinfo=WARSAW_TZ),
+            end=datetime(2026, 10, 2, 11, 45, tzinfo=WARSAW_TZ),
+        ).stable_id
+        != base.stable_id
+    )
+    assert (
+        make_event(
+            source_ref=SourceRef(
+                url="https://example.test/rozpis.xlsx", sheet="Gr 1", row=5
+            )
+        ).stable_id
+        != base.stable_id
+    )
+
+
+def test_stable_id_ignores_cosmetic_changes():
+    base = make_event()
+    assert (
+        make_event(title="Neurologia seminarium: Inny temat").stable_id
+        == base.stable_id
+    )
+
+
+def test_events_order_by_start_then_end():
+    early = make_event()
+    late = make_event(
+        start=datetime(2026, 10, 2, 10, 15, tzinfo=WARSAW_TZ),
+        end=datetime(2026, 10, 2, 11, 45, tzinfo=WARSAW_TZ),
+    )
+    assert sorted([late, early]) == [early, late]
+    assert early < late
+    assert not late < early
+
+
+def test_events_with_same_start_order_deterministically():
+    first = make_event(end=datetime(2026, 10, 2, 10, 0, tzinfo=WARSAW_TZ))
+    second = make_event(end=datetime(2026, 10, 2, 11, 0, tzinfo=WARSAW_TZ))
+    assert sorted([second, first]) == [first, second]
+
+
+def test_naive_datetimes_rejected():
+    with pytest.raises(ValueError, match="timezone-aware"):
+        make_event(
+            start=datetime(2026, 10, 2, 8, 30),
+            end=datetime(2026, 10, 2, 10, 0),
+        )
+
+
+def test_end_before_start_rejected():
+    with pytest.raises(ValueError, match="after"):
+        make_event(
+            start=datetime(2026, 10, 2, 10, 0, tzinfo=WARSAW_TZ),
+            end=datetime(2026, 10, 2, 8, 30, tzinfo=WARSAW_TZ),
+        )
+
+
+def test_empty_title_group_year_subject_rejected():
+    with pytest.raises(ValueError):
+        make_event(title="  ")
+    with pytest.raises(ValueError):
+        make_event(group="")
+    with pytest.raises(ValueError):
+        make_event(year="")
+    with pytest.raises(ValueError):
+        make_event(subject="")
