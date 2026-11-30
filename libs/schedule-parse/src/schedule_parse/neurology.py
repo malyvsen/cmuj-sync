@@ -6,7 +6,7 @@ import io
 import logging
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 
 import openpyxl
 from calendar_types import WARSAW_TZ, Event, SourceRef
@@ -22,9 +22,9 @@ DATE_PATTERN = re.compile(r"^(\d{1,2})\.(\d{1,2})(?:\s*\(([^)]*)\))?\s*$")
 TIME_PATTERN = re.compile(r"^(\d{1,2})[.:](\d{2})\s*-\s*(\d{1,2})[.:](\d{2})$")
 WEEKDAYS = {"pon": 0, "wt": 1, "śr": 2, "cz": 3, "czw": 3, "pt": 4, "sob": 5, "nd": 6}
 
-DATE_COLUMN = 1
-TIME_COLUMN = 2
-TYPE_COLUMN = 3
+_DATE_INDEX = 0
+_TIME_INDEX = 1
+_TYPE_INDEX = 2
 
 
 @dataclass(frozen=True)
@@ -114,7 +114,7 @@ def _build_header(
         ),
         None,
     )
-    year_cell = cells[DATE_COLUMN - 1].value
+    year_cell = cells[_DATE_INDEX].value
     if isinstance(year_cell, int) and year_cell != start_year:
         raise ValueError(
             f"source {source.key!r} sheet {sheet!r} year {year_cell} "
@@ -136,15 +136,15 @@ def _read_events(
     start_year: int,
 ) -> list[Event]:
     events: list[Event] = []
-    current_day: tuple[int, int] | None = None
+    current_day: date | None = None
     subgroup_items = sorted(header.subgroup_columns.items())
     for row in sheet.iter_rows(min_row=header.row + 1):
         if _is_empty_row(row):
             continue
-        day = _parse_day(row[DATE_COLUMN - 1].value, start_year)
+        day = _parse_day(row[_DATE_INDEX].value, start_year)
         if day is not None:
             current_day = day
-        slot = _parse_slot(row[TIME_COLUMN - 1].value)
+        slot = _parse_slot(row[_TIME_INDEX].value)
         if slot is None:
             if _has_class_signals(row, header, subgroup_items):
                 raise ValueError(
@@ -158,9 +158,7 @@ def _read_events(
                 f"sheet {header.sheet!r} row {row[0].row}: class before any date"
             )
         events.extend(
-            _row_events(
-                row, source, header, subgroup_items, current_day, slot, start_year
-            )
+            _row_events(row, source, header, subgroup_items, current_day, slot)
         )
     return events
 
@@ -169,7 +167,7 @@ def _is_empty_row(row: tuple[Cell, ...]) -> bool:
     return all(cell.value is None for cell in row)
 
 
-def _parse_day(value: object, start_year: int) -> tuple[int, int] | None:
+def _parse_day(value: object, start_year: int) -> date | None:
     if not isinstance(value, str) or not value.strip():
         return None
     match = DATE_PATTERN.match(value.strip())
@@ -178,7 +176,7 @@ def _parse_day(value: object, start_year: int) -> tuple[int, int] | None:
     day, month, weekday = int(match.group(1)), int(match.group(2)), match.group(3)
     year = start_year if month >= 10 else start_year + 1
     try:
-        resolved = datetime(year, month, day)
+        resolved = date(year, month, day)
     except ValueError:
         raise ValueError(f"invalid calendar date: {value!r}") from None
     if weekday is not None and weekday.strip():
@@ -187,7 +185,7 @@ def _parse_day(value: object, start_year: int) -> tuple[int, int] | None:
             raise ValueError(f"unrecognized weekday in date cell: {value!r}")
         if resolved.weekday() != expected:
             raise ValueError(f"weekday does not match date: {value!r}")
-    return day, month
+    return resolved
 
 
 def _parse_slot(value: object) -> tuple[int, int, int, int] | None:
@@ -209,7 +207,7 @@ def _has_class_signals(
     header: _Header,
     subgroup_items: list[tuple[str, int]],
 ) -> bool:
-    type_value = row[TYPE_COLUMN - 1].value
+    type_value = row[_TYPE_INDEX].value
     if isinstance(type_value, str) and type_value.strip():
         return True
     return any(
@@ -223,11 +221,10 @@ def _row_events(
     source: Source,
     header: _Header,
     subgroup_items: list[tuple[str, int]],
-    day: tuple[int, int],
+    day: date,
     slot: tuple[int, int, int, int],
-    start_year: int,
 ) -> list[Event]:
-    raw_type = row[TYPE_COLUMN - 1].value
+    raw_type = row[_TYPE_INDEX].value
     kind = raw_type.strip().lower() if isinstance(raw_type, str) else ""
     instructor_cells = [
         (group, row[column - 1].value) for group, column in subgroup_items
@@ -241,7 +238,7 @@ def _row_events(
     topic = _parse_topic(row, header)
     title = f"{SUBJECT} {kind}: {topic}" if topic else f"{SUBJECT} {kind}"
     row_place = _parse_place(row[header.place_column - 1].value)
-    start, end = _slot_datetimes(day, slot, start_year)
+    start, end = _slot_datetimes(day, slot)
     events: list[Event] = []
     for group, cell in instructor_cells:
         if cell is None or not str(cell).strip():
@@ -288,12 +285,10 @@ def _parse_instructor(cell: str) -> tuple[str, str | None]:
 
 
 def _slot_datetimes(
-    day: tuple[int, int], slot: tuple[int, int, int, int], start_year: int
+    day: date, slot: tuple[int, int, int, int]
 ) -> tuple[datetime, datetime]:
-    month = day[1]
-    year = start_year if month >= 10 else start_year + 1
-    start = datetime(year, month, day[0], slot[0], slot[1], tzinfo=WARSAW_TZ)
-    end = datetime(year, month, day[0], slot[2], slot[3], tzinfo=WARSAW_TZ)
+    start = datetime(day.year, day.month, day.day, slot[0], slot[1], tzinfo=WARSAW_TZ)
+    end = datetime(day.year, day.month, day.day, slot[2], slot[3], tzinfo=WARSAW_TZ)
     if end <= start:
         raise ValueError(f"time range ends before it starts: {slot!r}")
     return start, end

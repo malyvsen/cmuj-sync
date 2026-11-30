@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+from dataclasses import dataclass
 from datetime import date, datetime
 
 from calendar_types import (
@@ -24,7 +25,8 @@ from teaching_calendar import (
 
 logger = logging.getLogger(__name__)
 
-SYSTEM: TeachingSystem = "five_day"
+# The rotation matrices parsed here run on the 5-day teaching system.
+MATRIX_SYSTEM: TeachingSystem = "five_day"
 
 BLOCK_START_HOUR = 8
 BLOCK_START_MINUTE = 0
@@ -51,6 +53,14 @@ NON_SUBJECT_LABELS = {
     "ferie zimowe",
     "sesja poprawkowa",
 }
+
+
+@dataclass(frozen=True)
+class _TeachingColumn:
+    """One matrix column resolved to its teaching week and dates."""
+
+    week: int
+    dates: list[date]
 
 
 def parse_year_matrix(data: bytes, source: Source) -> list[Event]:
@@ -87,14 +97,16 @@ def _is_group_label(value: str | None) -> bool:
 
 def _teaching_columns(
     grid: WeekGrid, source: Source, calendar: TeachingCalendar
-) -> dict[int, tuple[int, list[date]]]:
-    """Map column index to (week, teaching dates), skipping gap columns loudly."""
-    teaching: dict[int, tuple[int, list[date]]] = {}
+) -> dict[int, _TeachingColumn]:
+    """Map column index to its teaching week and dates, skipping gaps loudly."""
+    teaching: dict[int, _TeachingColumn] = {}
     for column, week in enumerate(grid.columns):
         if week is None:
             continue
         try:
-            teaching[column] = (week, week_dates(calendar, SYSTEM, week))
+            teaching[column] = _TeachingColumn(
+                week, week_dates(calendar, MATRIX_SYSTEM, week)
+            )
         except UnknownWeekError:
             _reject_real_subjects(grid, column, week)
     return teaching
@@ -122,7 +134,7 @@ def _reject_real_subjects(grid: WeekGrid, column: int, week: int) -> None:
 def _grid_events(
     grid: WeekGrid,
     source: Source,
-    teaching: dict[int, tuple[int, list[date]]],
+    teaching: dict[int, _TeachingColumn],
 ) -> list[Event]:
     events: list[Event] = []
     for row_number, row in enumerate(grid.rows):
@@ -137,12 +149,12 @@ def _grid_events(
                 logger.debug("skipping non-group row %r", label)
             continue
         group = str(raw_label).strip()
-        events.extend(_row_events(grid, source, row, row_number, group, teaching))
+        events.extend(_events_for_row(grid, source, row, row_number, group, teaching))
     return events
 
 
 def _row_has_teaching_codes(
-    row: tuple[str | None, ...], teaching: dict[int, tuple[int, list[date]]]
+    row: tuple[str | None, ...], teaching: dict[int, _TeachingColumn]
 ) -> bool:
     return any(
         column < len(row) and row[column] and str(row[column]).strip()
@@ -150,16 +162,16 @@ def _row_has_teaching_codes(
     )
 
 
-def _row_events(
+def _events_for_row(
     grid: WeekGrid,
     source: Source,
     row: tuple[str | None, ...],
     row_number: int,
     group: str,
-    teaching: dict[int, tuple[int, list[date]]],
+    teaching: dict[int, _TeachingColumn],
 ) -> list[Event]:
     events: list[Event] = []
-    for column, (week, dates) in teaching.items():
+    for column, resolved in teaching.items():
         if column >= len(row):
             continue
         cell = row[column]
@@ -184,7 +196,14 @@ def _row_events(
                 raise ValueError(f"unrecognized subject abbreviation: {token!r}")
             events.extend(
                 _block_events(
-                    grid, source, row_number, group, subject, token, week, dates
+                    grid,
+                    source,
+                    row_number,
+                    group,
+                    subject,
+                    token,
+                    resolved.week,
+                    resolved.dates,
                 )
             )
     return events
