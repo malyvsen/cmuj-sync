@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 import pymupdf
 
-GAP_MARKER = re.compile(r"^\d+\s*[–—-]\s*\d+$")
+_GAP_RANGE = re.compile(r"^\d+\s*[–—-]\s*\d+$")
 
 
 @dataclass(frozen=True)
@@ -25,11 +25,11 @@ def matrix_week_grids(pdf_bytes: bytes) -> list[WeekGrid]:
     """Split an IV-rok style matrix into week grids with column alignment.
 
     Each grid maps its table's columns to teaching weeks (None for the label
-    and gap columns); rows holds every non-header row for the caller to
-    classify. Merged session-gap labels like '16-17' are not weeks. A bare
-    all-integer row starts a continuation grid only when all its weeks are
-    new; a repeated header with only already-seen weeks is skipped but its
-    rows are still collected, as parallel row-grids share the same columns.
+    and gap columns like '16-17'); rows holds every non-header row for the
+    caller to classify. A bare all-integer row starts a continuation grid
+    only when all its weeks are new; a repeated labeled header with only
+    already-seen weeks is skipped but its rows are still collected, since
+    parallel row-grids share the same columns.
     """
     grids: list[WeekGrid] = []
     seen: set[int] = set()
@@ -37,18 +37,13 @@ def matrix_week_grids(pdf_bytes: bytes) -> list[WeekGrid]:
     for page_number in range(len(document)):
         page = document[page_number]
         tables = list(page.find_tables())
+        # Detection order is not layout order; read side-by-side week blocks
+        # left to right so `seen` grows in column order.
         tables.sort(key=lambda table: table.bbox[0])
         for table_number, table in enumerate(tables):
-            grid = _table_grid(table.extract(), seen)
+            grid = _table_grid(table.extract(), page_number, table_number, seen)
             if grid is not None:
-                grids.append(
-                    WeekGrid(
-                        page=page_number,
-                        table=table_number,
-                        columns=grid[0],
-                        rows=grid[1],
-                    )
-                )
+                grids.append(grid)
     return grids
 
 
@@ -66,35 +61,28 @@ def extract_matrix_weeks(pdf_bytes: bytes) -> list[int]:
 
 
 def _table_grid(
-    rows: list[list[str | None]], seen: set[int]
-) -> tuple[tuple[int | None, ...], tuple[tuple[str | None, ...], ...]] | None:
+    rows: list[list[str | None]], page: int, table: int, seen: set[int]
+) -> WeekGrid | None:
     """First header group plus following data rows; None when headerless."""
     columns: tuple[int | None, ...] | None = None
     data: list[tuple[str | None, ...]] = []
     for row in rows:
         if _is_labeled_header(row):
             if columns is not None:
-                still_unseen = [
-                    week
-                    for week in _header_columns(row)
-                    if week is not None and week not in seen
-                ]
-                if still_unseen:
+                if _has_new_weeks(_header_columns(row), seen):
                     raise ValueError(
                         f"second week header with new weeks in one table: {row!r}"
                     )
                 continue
             columns = _header_columns(row)
-            candidate = [week for week in columns if week is not None]
-            if not candidate or all(week in seen for week in candidate):
+            if not _claim_new_weeks(columns, seen):
                 return None
-            seen.update(candidate)
         elif columns is None and seen and _is_continuation_header(row):
             columns = _header_columns(row)
-            candidate = [week for week in columns if week is not None]
-            if not candidate or any(week in seen for week in candidate):
-                continue
-            seen.update(candidate)
+            # Unlike a labeled header, a bare continuation row still anchors
+            # the columns even when it brings no new weeks; only the `seen`
+            # claim is skipped.
+            _claim_continuation_weeks(columns, seen)
         elif columns is not None:
             if _is_continuation_header(row):
                 raise ValueError(
@@ -103,7 +91,28 @@ def _table_grid(
             data.append(tuple(row))
     if columns is None:
         return None
-    return columns, tuple(data)
+    return WeekGrid(page=page, table=table, columns=columns, rows=tuple(data))
+
+
+def _has_new_weeks(columns: tuple[int | None, ...], seen: set[int]) -> bool:
+    """Whether a repeated header introduces any week not seen before."""
+    return any(week is not None and week not in seen for week in columns)
+
+
+def _claim_new_weeks(columns: tuple[int | None, ...], seen: set[int]) -> bool:
+    """Record a labeled header's weeks; False when it brings nothing new."""
+    candidate = [week for week in columns if week is not None]
+    if not candidate or all(week in seen for week in candidate):
+        return False
+    seen.update(candidate)
+    return True
+
+
+def _claim_continuation_weeks(columns: tuple[int | None, ...], seen: set[int]) -> None:
+    """Record a bare header row's weeks unless any of them was seen before."""
+    candidate = [week for week in columns if week is not None]
+    if candidate and all(week not in seen for week in candidate):
+        seen.update(candidate)
 
 
 def _header_columns(row: list[str | None]) -> tuple[int | None, ...]:
@@ -113,7 +122,7 @@ def _header_columns(row: list[str | None]) -> tuple[int | None, ...]:
     columns: list[int | None] = [None] if labeled else []
     for cell in cells:
         text = (cell or "").strip()
-        if not text or GAP_MARKER.match(text):
+        if not text or _GAP_RANGE.match(text):
             columns.append(None)
         else:
             columns.append(_parse_week(text, row))

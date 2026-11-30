@@ -10,7 +10,7 @@ from typing import Any, cast
 import yaml
 from calendar_types import TeachingCalendar, TeachingSystem
 
-EXCERPT_FILENAME = "weeks.yaml"
+WEEKS_FILENAME = "weeks.yaml"
 
 
 class UnknownWeekError(KeyError):
@@ -22,16 +22,16 @@ class UnknownWeekError(KeyError):
         self.week = week
 
 
-def load_default_calendar(excerpt: Path | None = None) -> TeachingCalendar:
-    """Load the checked-in week excerpt into the shared TeachingCalendar shape."""
-    if excerpt is None:
+def load_default_calendar(path: Path | None = None) -> TeachingCalendar:
+    """Load the checked-in week table into the shared TeachingCalendar shape."""
+    if path is None:
         text = (
             files("teaching_calendar")
-            .joinpath(EXCERPT_FILENAME)
+            .joinpath(WEEKS_FILENAME)
             .read_text(encoding="utf-8")
         )
     else:
-        text = excerpt.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8")
     data: Any = yaml.safe_load(text)
     return _parse(data)
 
