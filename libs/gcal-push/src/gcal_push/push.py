@@ -8,13 +8,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from calendar_types import Event
+from calendar_types import WARSAW_TZ, Event
 
 from .auth import get_service
 
 logger = logging.getLogger(__name__)
 
-TIME_ZONE = "Europe/Warsaw"
+TIME_ZONE = WARSAW_TZ.key
 STABLE_ID_KEY = "cmujStableId"
 SOURCE_HASH_KEY = "sourceHash"
 
@@ -28,9 +28,9 @@ class PushSummary:
     unchanged: int
 
 
-def matches_group(event_group: str, wanted: str) -> bool:
+def matches_group(event_group: str, wanted_group: str) -> bool:
     """Match a dean's group or one of its subgroups (8 matches 8A)."""
-    return event_group == wanted or wanted.startswith(event_group)
+    return event_group == wanted_group or wanted_group.startswith(event_group)
 
 
 def push(

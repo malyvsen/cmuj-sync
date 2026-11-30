@@ -19,11 +19,6 @@ CLIENT_SECRETS_FILENAME = "credentials.json"
 TOKEN_FILENAME = "token.json"
 
 
-def default_config_dir() -> Path:
-    """Config home for secrets: ~/.config/cmuj-sync (never committed)."""
-    return Path.home() / ".config" / CONFIG_DIR_NAME
-
-
 def get_service(config_dir: Path | None = None) -> Any:
     """Authenticate with the desktop flow and build the Calendar client."""
     directory = Path(config_dir) if config_dir is not None else default_config_dir()
@@ -52,3 +47,8 @@ def get_service(config_dir: Path | None = None) -> Any:
     token_path.write_text(credentials.to_json(), encoding="utf-8")
     logger.info("saved credentials to %s", token_path)
     return build("calendar", "v3", credentials=credentials)
+
+
+def default_config_dir() -> Path:
+    """Config home for secrets: ~/.config/cmuj-sync (never committed)."""
+    return Path.home() / ".config" / CONFIG_DIR_NAME

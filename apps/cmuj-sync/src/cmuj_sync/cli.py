@@ -19,7 +19,7 @@ from schedule_parse import PARSERS
 
 logger = logging.getLogger(__name__)
 
-FORMATS = ("neurology", "harmonogram")
+FORMATS = tuple(PARSERS)
 DEFAULT_KEYS = {
     "neurology": "neurology-rozpis-wl-8-11",
     "harmonogram": "year-IV-2026-2027",
