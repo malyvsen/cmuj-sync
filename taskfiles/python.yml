@@ -23,6 +23,12 @@ tasks:
       - uv run --no-sync ruff check .
       - uv run --no-sync ruff format --check .
 
+  fix:
+    desc: Apply safe formatting and lint fixes
+    cmds:
+      - uv run --no-sync ruff check --fix .
+      - uv run --no-sync ruff format .
+
   ty:
     desc: Check typing
     sources:

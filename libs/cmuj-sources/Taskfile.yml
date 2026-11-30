@@ -8,3 +8,7 @@ tasks:
   check:
     desc: Run all checks
     deps: [python:check]
+
+  fix:
+    desc: Apply safe formatting and lint fixes
+    deps: [python:fix]
