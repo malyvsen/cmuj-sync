@@ -4,7 +4,9 @@ import pymupdf
 import pytest
 from calendar_types import WARSAW_TZ
 from cmuj_sources import Source
+from teaching_calendar import WeekGrid
 
+import schedule_parse.matrix as matrix_mod
 from schedule_parse import PARSERS, ScheduleParser, parse_year_matrix
 
 
@@ -145,6 +147,64 @@ def test_real_subject_under_non_teaching_week_raises(source):
     )
     with pytest.raises(ValueError, match="non-teaching week 18"):
         parse_year_matrix(data, source)
+
+
+def test_winter_break_header_shards_warn_skip_without_events(source, caplog):
+    header = (
+        ["Grupa \\ Tydzień"]
+        + [str(week) for week in range(1, 16)]
+        + ["16-17", "18", "19"]
+        + [str(week) for week in range(20, 23)]
+    )
+    body = ["8"] + [""] * 15 + ["SESJA", "E", "OW"] + [""] * 3
+    with caplog.at_level("WARNING"):
+        events = parse_year_matrix(wide_matrix_pdf(header, body), source)
+    assert events == []
+    assert "18" in caplog.text
+    assert "19" in caplog.text
+
+
+def test_hand_built_grid_real_subject_under_gap_week_raises(source, monkeypatch):
+    grid = WeekGrid(
+        page=0,
+        table=0,
+        columns=(None, 1, 18),
+        rows=(("8", "Neu", "Neu"),),
+    )
+    monkeypatch.setattr(matrix_mod, "matrix_week_grids", lambda data: [grid])
+    with pytest.raises(ValueError, match="non-teaching week 18"):
+        parse_year_matrix(b"ignored", source)
+
+
+def test_hand_built_grid_session_shards_warn_skip(source, monkeypatch, caplog):
+    grid = WeekGrid(
+        page=0,
+        table=0,
+        columns=(None, 18, 19),
+        rows=(("8", "E", "OW"),),
+    )
+    monkeypatch.setattr(matrix_mod, "matrix_week_grids", lambda data: [grid])
+    with caplog.at_level("WARNING"):
+        events = parse_year_matrix(b"ignored", source)
+    assert events == []
+    assert "18" in caplog.text
+
+
+def wide_matrix_pdf(header, body):
+    doc = pymupdf.open()
+    page = doc.new_page(width=200 + 90 * (len(header) - 1) + 40, height=400)
+    widths = [200] + [90] * (len(header) - 1)
+    for i, row in enumerate((header, body)):
+        x = 20.0
+        for cell, width in zip(row, widths):
+            rect = pymupdf.Rect(x, 20 + i * 26, x + width, 20 + (i + 1) * 26)
+            page.draw_rect(rect)
+            page.insert_textbox(
+                pymupdf.Rect(rect.x0 + 2, rect.y0 + 2, rect.x1 - 2, rect.y1 - 2),
+                cell,
+            )
+            x += width
+    return doc.tobytes()
 
 
 def test_group_mismatch_fails_fast(source):

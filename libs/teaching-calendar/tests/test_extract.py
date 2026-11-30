@@ -82,3 +82,37 @@ def test_rejects_non_integer_week_labels():
     pdf = matrix_pdf([(["Tydzien dydaktyczny", "1", "sesja"], ["1", "Neu", "LAR"])])
     with pytest.raises(ValueError, match="unrecognized week label"):
         extract_matrix_weeks(pdf)
+
+
+def test_real_header_winter_break_spans_stay_candidate_ints():
+    header = (
+        ["Tydzien dydaktyczny"]
+        + [str(week) for week in range(1, 16)]
+        + ["16-17", "18", "19"]
+        + [str(week) for week in range(20, 23)]
+    )
+    row = ["1"] + ["Neu"] * (len(header) - 1)
+    pdf = wide_matrix_pdf(header, row)
+    assert extract_matrix_weeks(pdf) == (
+        list(range(1, 16)) + [18, 19] + list(range(20, 23))
+    )
+    (grid,) = matrix_week_grids(pdf)
+    assert grid.columns[16] is None
+
+
+def wide_matrix_pdf(header, row):
+    """Build a single wide week-block table mirroring the real IV-rok header."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=200 + 90 * (len(header) - 1) + 40, height=400)
+    widths = [200] + [90] * (len(header) - 1)
+    for i, line in enumerate((header, row)):
+        x = 20.0
+        for cell, width in zip(line, widths):
+            rect = pymupdf.Rect(x, 20 + i * 26, x + width, 20 + (i + 1) * 26)
+            page.draw_rect(rect)
+            page.insert_textbox(
+                pymupdf.Rect(rect.x0 + 2, rect.y0 + 2, rect.x1 - 2, rect.y1 - 2),
+                cell,
+            )
+            x += width
+    return doc.tobytes()

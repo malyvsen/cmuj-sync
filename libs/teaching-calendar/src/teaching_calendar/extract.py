@@ -48,7 +48,12 @@ def matrix_week_grids(pdf_bytes: bytes) -> list[WeekGrid]:
 
 
 def extract_matrix_weeks(pdf_bytes: bytes) -> list[int]:
-    """Read ordered teaching-week numbers from an IV-rok style matrix header."""
+    """Read ordered candidate week numbers from an IV-rok style matrix header.
+
+    Header ints are candidates, not confirmed teaching weeks: blanks and
+    '16-17'-style ranges become None, while bare '18'/'19' stay ints for the
+    parser's UnknownWeekError gate to reject against the calendar.
+    """
     weeks = [
         week
         for grid in matrix_week_grids(pdf_bytes)
