@@ -1,7 +1,24 @@
 import pymupdf
 import pytest
 
-from teaching_calendar import extract_matrix_weeks
+from teaching_calendar import extract_matrix_weeks, matrix_week_grids
+
+
+def test_week_grids_carry_columns_and_data_rows():
+    pdf = matrix_pdf(
+        [
+            (["Tydzien dydaktyczny", "1", "2"], ["1", "Neu", "LAR"]),
+            (["20", "21"], ["Neu", "MP"]),
+        ]
+    )
+    grids = matrix_week_grids(pdf)
+    assert [week for grid in grids for week in grid.columns if week is not None] == [
+        1,
+        2,
+        20,
+        21,
+    ]
+    assert grids[0].rows[0][0] == "1"
 
 
 def matrix_pdf(blocks):

@@ -18,11 +18,12 @@ TeachingCalendar = Mapping[tuple[TeachingSystem, int], Sequence[date]]
 
 @dataclass(frozen=True)
 class SourceRef:
-    """Where an event came from: file URL plus sheet/page/row locator."""
+    """Where an event came from: file URL plus sheet/page/table/row locator."""
 
     url: str
     sheet: str | None = None
     page: int | None = None
+    table: int | None = None
     row: int | None = None
 
 
@@ -65,6 +66,7 @@ class Event:
                 self.source_ref.url,
                 str(self.source_ref.sheet),
                 str(self.source_ref.page),
+                str(self.source_ref.table),
                 str(self.source_ref.row),
                 self.group,
                 self.start.isoformat(),

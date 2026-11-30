@@ -153,13 +153,14 @@ def test_cwiczenia_use_embedded_places_and_skip_empty_cells(source, rozpis_bytes
     day = sorted(
         event for event in events if event.start.day == 5 and event.start.month == 10
     )
-    assert [(event.group, event.location) for event in day[:2]] == [
+    assert {(event.group, event.location) for event in day[:2]} == {
         ("8A", "B3"),
         ("8C", "NSSU"),
-    ]
-    assert day[0].title == "Neurologia ćwiczenia"
-    assert day[0].description == "J. Kowalski"
-    assert day[1].description == "A. Wiśniewska"
+    }
+    by_group = {event.group: event for event in day[:2]}
+    assert by_group["8A"].title == "Neurologia ćwiczenia"
+    assert by_group["8A"].description == "J. Kowalski"
+    assert by_group["8C"].description == "A. Wiśniewska"
 
 
 def test_shared_place_column_applies_to_plain_names(source, rozpis_bytes):

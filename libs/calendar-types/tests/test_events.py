@@ -49,6 +49,17 @@ def test_stable_id_changes_with_source_group_or_start():
         ).stable_id
         != base.stable_id
     )
+    assert (
+        make_event(
+            source_ref=SourceRef(
+                url="https://example.test/rozpis.xlsx",
+                sheet="Gr 1",
+                row=4,
+                table=1,
+            )
+        ).stable_id
+        != base.stable_id
+    )
 
 
 def test_stable_id_ignores_cosmetic_changes():
