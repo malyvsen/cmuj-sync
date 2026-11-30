@@ -102,8 +102,9 @@ def parse_year_matrix(data: bytes, source: Source) -> list[Event]:
     events: list[Event] = []
     for grid in grids:
         teaching = _teaching_columns(grid, source, calendar)
-        morning = _grid_events(grid, source, teaching)
-        morning.extend(_color_events(grid, source, teaching, graphics, data))
+        morning = _grid_text_events(grid, source, teaching) + _color_morning_events(
+            grid, source, teaching, graphics, data
+        )
         if not morning and _has_group_rows(grid):
             logger.warning(
                 "page %s table %s: group rows present but no morning assignments",
@@ -183,7 +184,7 @@ def _has_group_rows(grid: WeekGrid) -> bool:
     return any(row and _is_group_label(row[0]) for row in grid.rows)
 
 
-def _color_events(
+def _color_morning_events(
     grid: WeekGrid,
     source: Source,
     teaching: dict[int, _TeachingColumn],
@@ -191,12 +192,10 @@ def _color_events(
     data: bytes,
 ) -> list[Event]:
     """Morning block events resolved from cell fills via the legend."""
-    if grid.page not in graphics:
-        graphics[grid.page] = page_graphics(data, grid.page)
-    words, fills = graphics[grid.page]
-    valid = {column: resolved.week for column, resolved in teaching.items()}
+    words, fills = _graphics_for(data, graphics, grid.page)
+    column_weeks = {column: resolved.week for column, resolved in teaching.items()}
     events: list[Event] = []
-    for assignment in color_assignments(words, fills, grid, valid):
+    for assignment in color_assignments(words, fills, grid, column_weeks):
         resolved = teaching[assignment.column]
         events.extend(
             _block_events(
@@ -211,6 +210,17 @@ def _color_events(
             )
         )
     return events
+
+
+def _graphics_for(
+    data: bytes,
+    cache: dict[int, tuple[list[Word], list[Fill]]],
+    page: int,
+) -> tuple[list[Word], list[Fill]]:
+    """One page's words and fills, read once and reused across its grids."""
+    if page not in cache:
+        cache[page] = page_graphics(data, page)
+    return cache[page]
 
 
 def _afternoon_events(
@@ -233,18 +243,9 @@ def _afternoon_events(
                 continue
             weekday = grid.weekdays[day_index]
             for token in str(cell).strip().split():
-                subject = _resolve_code(token)
-                if subject is None:
-                    logger.error(
-                        "unrecognized subject abbreviation: %r "
-                        "(page %s table %s row %s col %s)",
-                        token,
-                        grid.page,
-                        grid.table,
-                        row_number,
-                        day_index + 1,
-                    )
-                    raise ValueError(f"unrecognized subject abbreviation: {token!r}")
+                subject = _resolve_or_raise(
+                    token, grid.page, grid.table, row_number, day_index + 1
+                )
                 events.extend(
                     _session_events(
                         grid,
@@ -287,38 +288,20 @@ def _session_events(
             continue
         for day in matching:
             events.append(
-                Event(
-                    title=f"{subject} (blok {group})",
-                    start=datetime(
-                        day.year,
-                        day.month,
-                        day.day,
-                        AFTERNOON_START_HOUR,
-                        AFTERNOON_START_MINUTE,
-                        tzinfo=WARSAW_TZ,
-                    ),
-                    end=datetime(
-                        day.year,
-                        day.month,
-                        day.day,
-                        AFTERNOON_END_HOUR,
-                        AFTERNOON_END_MINUTE,
-                        tzinfo=WARSAW_TZ,
-                    ),
-                    source_ref=SourceRef(
-                        url=source.url,
-                        page=grid.page,
-                        table=grid.table,
-                        row=row_number,
-                    ),
-                    group=group,
-                    year=source.year,
-                    subject=subject,
-                    description=(
-                        f"tydzień {grid.start_week}-{grid.end_week}; "
-                        f"{weekday}; {source.key}"
-                    ),
-                    location="",
+                _event_on_day(
+                    source,
+                    grid.page,
+                    grid.table,
+                    row_number,
+                    group,
+                    subject,
+                    day,
+                    AFTERNOON_START_HOUR,
+                    AFTERNOON_START_MINUTE,
+                    AFTERNOON_END_HOUR,
+                    AFTERNOON_END_MINUTE,
+                    f"tydzień {grid.start_week}-{grid.end_week}; "
+                    f"{weekday}; {source.key}",
                 )
             )
     return events
@@ -331,13 +314,17 @@ def _dates_for_weekday(dates: list[date], iso_day: int) -> list[date]:
 
 def _weekday_iso(label: str, grid: AfternoonGrid | WeekGrid) -> int:
     """ISO weekday for a Polish column label, loud on unknown labels."""
-    folded = _fold_weekday(label)
-    try:
-        return WEEKDAY_ISO[folded]
-    except KeyError:
+    iso_day = _weekday_iso_or_none(label)
+    if iso_day is None:
         raise ValueError(
             f"page {grid.page} table {grid.table}: unrecognized weekday label {label!r}"
-        ) from None
+        )
+    return iso_day
+
+
+def _weekday_iso_or_none(label: str) -> int | None:
+    """ISO weekday for a Polish row label; None when it names no weekday."""
+    return WEEKDAY_ISO.get(_fold_weekday(label))
 
 
 def _fold_weekday(label: str) -> str:
@@ -349,11 +336,12 @@ def _fold_weekday(label: str) -> str:
     )
 
 
-def _grid_events(
+def _grid_text_events(
     grid: WeekGrid,
     source: Source,
     teaching: dict[int, _TeachingColumn],
 ) -> list[Event]:
+    """Text-cell events in one matrix grid: morning blocks plus e-learning rows."""
     events: list[Event] = []
     groups = sorted(
         {str(row[0]).strip() for row in grid.rows if row and _is_group_label(row[0])}
@@ -363,11 +351,11 @@ def _grid_events(
         if _is_group_label(raw_label):
             group = str(raw_label).strip()
             events.extend(
-                _events_for_row(grid, source, row, row_number, group, teaching)
+                _morning_row_events(grid, source, row, row_number, group, teaching)
             )
             continue
         label = str(raw_label).strip() if raw_label else ""
-        iso_day = WEEKDAY_ISO.get(_fold_weekday(label))
+        iso_day = _weekday_iso_or_none(label)
         if iso_day is not None:
             events.extend(
                 _lecture_events(
@@ -401,18 +389,9 @@ def _lecture_events(
         if cell is None or not str(cell).strip():
             continue
         for token in str(cell).strip().split():
-            subject = _resolve_code(token)
-            if subject is None:
-                logger.error(
-                    "unrecognized subject abbreviation: %r "
-                    "(page %s table %s row %s col %s)",
-                    token,
-                    grid.page,
-                    grid.table,
-                    row_number,
-                    column,
-                )
-                raise ValueError(f"unrecognized subject abbreviation: {token!r}")
+            subject = _resolve_or_raise(
+                token, grid.page, grid.table, row_number, column
+            )
             matching = _dates_for_weekday(resolved.dates, iso_day)
             if not matching:
                 logger.warning(
@@ -427,38 +406,20 @@ def _lecture_events(
             for group in groups:
                 for day in matching:
                     events.append(
-                        Event(
-                            title=f"{subject} (blok {group})",
-                            start=datetime(
-                                day.year,
-                                day.month,
-                                day.day,
-                                LECTURE_START_HOUR,
-                                LECTURE_START_MINUTE,
-                                tzinfo=WARSAW_TZ,
-                            ),
-                            end=datetime(
-                                day.year,
-                                day.month,
-                                day.day,
-                                LECTURE_END_HOUR,
-                                LECTURE_END_MINUTE,
-                                tzinfo=WARSAW_TZ,
-                            ),
-                            source_ref=SourceRef(
-                                url=source.url,
-                                page=grid.page,
-                                table=grid.table,
-                                row=row_number,
-                            ),
-                            group=group,
-                            year=source.year,
-                            subject=subject,
-                            description=(
-                                f"Tydzień dydaktyczny {resolved.week}; "
-                                f"kod {token}; {source.key}"
-                            ),
-                            location="",
+                        _event_on_day(
+                            source,
+                            grid.page,
+                            grid.table,
+                            row_number,
+                            group,
+                            subject,
+                            day,
+                            LECTURE_START_HOUR,
+                            LECTURE_START_MINUTE,
+                            LECTURE_END_HOUR,
+                            LECTURE_END_MINUTE,
+                            f"Tydzień dydaktyczny {resolved.week}; "
+                            f"kod {token}; {source.key}",
                         )
                     )
     return events
@@ -473,7 +434,7 @@ def _row_has_teaching_codes(
     )
 
 
-def _events_for_row(
+def _morning_row_events(
     grid: WeekGrid,
     source: Source,
     row: tuple[str | None, ...],
@@ -481,6 +442,7 @@ def _events_for_row(
     group: str,
     teaching: dict[int, _TeachingColumn],
 ) -> list[Event]:
+    """Morning blocks from one group row's text cells; electives stay silent."""
     events: list[Event] = []
     for column, resolved in teaching.items():
         if column >= len(row):
@@ -493,18 +455,9 @@ def _events_for_row(
             logger.debug("skipping elective/session label %r", cell_text)
             continue
         for token in cell_text.split():
-            subject = _resolve_code(token)
-            if subject is None:
-                logger.error(
-                    "unrecognized subject abbreviation: %r "
-                    "(page %s table %s row %s col %s)",
-                    token,
-                    grid.page,
-                    grid.table,
-                    row_number,
-                    column,
-                )
-                raise ValueError(f"unrecognized subject abbreviation: {token!r}")
+            subject = _resolve_or_raise(
+                token, grid.page, grid.table, row_number, column
+            )
             events.extend(
                 _block_events(
                     grid,
@@ -518,6 +471,22 @@ def _events_for_row(
                 )
             )
     return events
+
+
+def _resolve_or_raise(token: str, page: int, table: int, row: int, column: int) -> str:
+    """Subject name for one cell token, loud with its cell coordinates."""
+    subject = _resolve_code(token)
+    if subject is None:
+        logger.error(
+            "unrecognized subject abbreviation: %r (page %s table %s row %s col %s)",
+            token,
+            page,
+            table,
+            row,
+            column,
+        )
+        raise ValueError(f"unrecognized subject abbreviation: {token!r}")
+    return subject
 
 
 def _resolve_code(token: str) -> str | None:
@@ -539,37 +508,54 @@ def _block_events(
     week: int,
     dates: list[date],
 ) -> list[Event]:
+    """One 8:00–13:30 event per teaching date; `code` refines the description."""
     detail = f"kod {code}; " if code else ""
     return [
-        Event(
-            title=f"{subject} (blok {group})",
-            start=datetime(
-                day.year,
-                day.month,
-                day.day,
-                BLOCK_START_HOUR,
-                BLOCK_START_MINUTE,
-                tzinfo=WARSAW_TZ,
-            ),
-            end=datetime(
-                day.year,
-                day.month,
-                day.day,
-                BLOCK_END_HOUR,
-                BLOCK_END_MINUTE,
-                tzinfo=WARSAW_TZ,
-            ),
-            source_ref=SourceRef(
-                url=source.url,
-                page=grid.page,
-                table=grid.table,
-                row=row_number,
-            ),
-            group=group,
-            year=source.year,
-            subject=subject,
-            description=f"Tydzień dydaktyczny {week}; {detail}{source.key}",
-            location="",
+        _event_on_day(
+            source,
+            grid.page,
+            grid.table,
+            row_number,
+            group,
+            subject,
+            day,
+            BLOCK_START_HOUR,
+            BLOCK_START_MINUTE,
+            BLOCK_END_HOUR,
+            BLOCK_END_MINUTE,
+            f"Tydzień dydaktyczny {week}; {detail}{source.key}",
         )
         for day in dates
     ]
+
+
+def _event_on_day(
+    source: Source,
+    page: int,
+    table: int,
+    row: int,
+    group: str,
+    subject: str,
+    day: date,
+    start_hour: int,
+    start_minute: int,
+    end_hour: int,
+    end_minute: int,
+    description: str,
+) -> Event:
+    """One dated block event; all matrix paths share title and source shape."""
+    return Event(
+        title=f"{subject} (blok {group})",
+        start=datetime(
+            day.year, day.month, day.day, start_hour, start_minute, tzinfo=WARSAW_TZ
+        ),
+        end=datetime(
+            day.year, day.month, day.day, end_hour, end_minute, tzinfo=WARSAW_TZ
+        ),
+        source_ref=SourceRef(url=source.url, page=page, table=table, row=row),
+        group=group,
+        year=source.year,
+        subject=subject,
+        description=description,
+        location="",
+    )

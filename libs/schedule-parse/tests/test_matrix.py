@@ -22,8 +22,10 @@ def source():
 
 
 def matrix_pdf(rows):
+    """One bordered table mirroring the real matrix geometry."""
+    width = 240 + 90 * (max(len(row) for row in rows) - 1)
     doc = pymupdf.open()
-    page = doc.new_page(width=1200, height=400)
+    page = doc.new_page(width=width, height=400)
     for i, row in enumerate(rows):
         x = 20.0
         for j, cell in enumerate(row):
@@ -50,6 +52,69 @@ def matrix_bytes():
             ["Uwagi", "Neu", "", "", ""],
         ]
     )
+
+
+NEURO_GREEN = (0.8, 1.0, 0.8)
+LAR_BROWN = (0.776, 0.349, 0.067)
+
+COLOR_HEADER = ["Grupa \\ Tydzień", "1", "2", "16-17", "18", "20"]
+
+
+def color_matrix_pdf(body, legend):
+    """Matrix with cell fills and a swatch legend mirroring the real geometry."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=600, height=420)
+    for j, cell in enumerate(COLOR_HEADER):
+        box = _cell_box(j, 0)
+        page.draw_rect(box, color=(0, 0, 0))
+        page.insert_textbox(_inner(box), cell)
+    for i, (group, cells) in enumerate(body, start=1):
+        box = _cell_box(0, i)
+        page.draw_rect(box, color=(0, 0, 0))
+        page.insert_textbox(_inner(box), group)
+        for j, (text, fill) in enumerate(cells, start=1):
+            box = _cell_box(j, i)
+            if fill is None:
+                page.draw_rect(box, color=(0, 0, 0))
+            else:
+                page.draw_rect(box, color=(0, 0, 0), fill=fill)
+            page.insert_textbox(_inner(box), text)
+    base = 20 + 26 * (len(body) + 2)
+    for k, (fill, label) in enumerate(legend):
+        y = base + 26 * k
+        if fill is not None:
+            page.draw_rect(pymupdf.Rect(25, y + 6, 95, y + 20), fill=fill)
+        page.insert_textbox(pymupdf.Rect(120, y + 2, 400, y + 24), label)
+    return doc.tobytes()
+
+
+def _cell_box(column, row):
+    x0 = 20.0 if column == 0 else 110.0 + 40.0 * (column - 1)
+    x1 = 110.0 if column == 0 else 110.0 + 40.0 * column
+    return pymupdf.Rect(x0, 20 + 26 * row, x1, 20 + 26 * (row + 1))
+
+
+def _inner(box):
+    return pymupdf.Rect(box.x0 + 2, box.y0 + 2, box.x1 - 2, box.y1 - 2)
+
+
+def afternoon_matrix_pdf(header, body, caption, caption_x=20.0):
+    """Afternoon grid with its tydzień caption above, mirroring page 1."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=700, height=300)
+    page.insert_textbox(pymupdf.Rect(caption_x, 20, caption_x + 120, 40), caption)
+    widths = [60, 80, 80, 80, 80]
+    for i, line in enumerate([header] + body):
+        x = 20.0
+        for cell, width in zip(line, widths):
+            rect = pymupdf.Rect(x, 60 + i * 26, x + width, 60 + (i + 1) * 26)
+            page.draw_rect(rect)
+            page.insert_textbox(
+                pymupdf.Rect(rect.x0 + 2, rect.y0 + 2, rect.x1 - 2, rect.y1 - 2),
+                cell,
+            )
+            x += width
+    return doc.tobytes()
 
 
 def test_parser_satisfies_the_shared_interface(source, matrix_bytes):
@@ -158,7 +223,7 @@ def test_winter_break_header_shards_warn_skip_without_events(source, caplog):
     )
     body = ["8"] + [""] * 15 + ["SESJA", "E", "OW"] + [""] * 3
     with caplog.at_level("WARNING"):
-        events = parse_year_matrix(wide_matrix_pdf(header, body), source)
+        events = parse_year_matrix(matrix_pdf([header, body]), source)
     assert events == []
     assert "18" in caplog.text
     assert "19" in caplog.text
@@ -193,23 +258,6 @@ def test_hand_built_grid_session_shards_warn_skip(source, monkeypatch, caplog):
     assert "18" in caplog.text
 
 
-def wide_matrix_pdf(header, body):
-    doc = pymupdf.open()
-    page = doc.new_page(width=200 + 90 * (len(header) - 1) + 40, height=400)
-    widths = [200] + [90] * (len(header) - 1)
-    for i, row in enumerate((header, body)):
-        x = 20.0
-        for cell, width in zip(row, widths):
-            rect = pymupdf.Rect(x, 20 + i * 26, x + width, 20 + (i + 1) * 26)
-            page.draw_rect(rect)
-            page.insert_textbox(
-                pymupdf.Rect(rect.x0 + 2, rect.y0 + 2, rect.x1 - 2, rect.y1 - 2),
-                cell,
-            )
-            x += width
-    return doc.tobytes()
-
-
 def test_group_mismatch_fails_fast(source):
     mismatched = Source(
         key="test-matrix",
@@ -228,50 +276,6 @@ def test_group_mismatch_fails_fast(source):
     )
     with pytest.raises(ValueError, match="do not match"):
         parse_year_matrix(data, mismatched)
-
-
-NEURO_GREEN = (0.8, 1.0, 0.8)
-LAR_BROWN = (0.776, 0.349, 0.067)
-
-COLOR_HEADER = ["Grupa \\ Tydzień", "1", "2", "16-17", "18", "20"]
-
-
-def color_matrix_pdf(body, legend):
-    """Matrix with cell fills and a swatch legend mirroring the real geometry."""
-    doc = pymupdf.open()
-    page = doc.new_page(width=600, height=420)
-    for j, cell in enumerate(COLOR_HEADER):
-        box = _cell_box(j, 0)
-        page.draw_rect(box, color=(0, 0, 0))
-        page.insert_textbox(_inner(box), cell)
-    for i, (group, cells) in enumerate(body, start=1):
-        box = _cell_box(0, i)
-        page.draw_rect(box, color=(0, 0, 0))
-        page.insert_textbox(_inner(box), group)
-        for j, (text, fill) in enumerate(cells, start=1):
-            box = _cell_box(j, i)
-            if fill is None:
-                page.draw_rect(box, color=(0, 0, 0))
-            else:
-                page.draw_rect(box, color=(0, 0, 0), fill=fill)
-            page.insert_textbox(_inner(box), text)
-    base = 20 + 26 * (len(body) + 2)
-    for k, (fill, label) in enumerate(legend):
-        y = base + 26 * k
-        if fill is not None:
-            page.draw_rect(pymupdf.Rect(25, y + 6, 95, y + 20), fill=fill)
-        page.insert_textbox(pymupdf.Rect(120, y + 2, 400, y + 24), label)
-    return doc.tobytes()
-
-
-def _cell_box(column, row):
-    x0 = 20.0 if column == 0 else 110.0 + 40.0 * (column - 1)
-    x1 = 110.0 if column == 0 else 110.0 + 40.0 * column
-    return pymupdf.Rect(x0, 20 + 26 * row, x1, 20 + 26 * (row + 1))
-
-
-def _inner(box):
-    return pymupdf.Rect(box.x0 + 2, box.y0 + 2, box.x1 - 2, box.y1 - 2)
 
 
 def test_color_cells_resolve_via_legend(source):
@@ -363,24 +367,6 @@ def test_empty_morning_grid_warns(source, caplog):
     with caplog.at_level("WARNING"):
         assert parse_year_matrix(data, source) == []
     assert "no morning assignments" in caplog.text
-
-
-def afternoon_matrix_pdf(header, body, caption, caption_x=20.0):
-    doc = pymupdf.open()
-    page = doc.new_page(width=700, height=300)
-    page.insert_textbox(pymupdf.Rect(caption_x, 20, caption_x + 120, 40), caption)
-    widths = [60, 80, 80, 80, 80]
-    for i, line in enumerate([header] + body):
-        x = 20.0
-        for cell, width in zip(line, widths):
-            rect = pymupdf.Rect(x, 60 + i * 26, x + width, 60 + (i + 1) * 26)
-            page.draw_rect(rect)
-            page.insert_textbox(
-                pymupdf.Rect(rect.x0 + 2, rect.y0 + 2, rect.x1 - 2, rect.y1 - 2),
-                cell,
-            )
-            x += width
-    return doc.tobytes()
 
 
 def test_afternoon_sessions_expand_by_weekday(source):

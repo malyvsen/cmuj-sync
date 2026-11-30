@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import logging
 import re
 import statistics
@@ -13,9 +14,12 @@ logger = logging.getLogger(__name__)
 
 _GROUP_PATTERN = re.compile(r"^\d+$")
 
-GROUP_X_MAX = 115.0
-LABEL_X_MIN = 115.0
-LABEL_X_MAX = 400.0
+LABEL_COLUMN_X = 115.0
+LEGEND_TEXT_X_MAX = 400.0
+SWATCH_MIN_WIDTH = 10.0
+SWATCH_MAX_WIDTH = 300.0
+SWATCH_MIN_HEIGHT = 8.0
+SWATCH_MAX_HEIGHT = 30.0
 MIN_HEADER_WEEKS = 2
 UNKNOWN_COLOR_DISTANCE = 0.05
 AMBIGUOUS_COLOR_GAP = 0.02
@@ -44,7 +48,7 @@ def color_assignments(
     words: list[Word],
     fills: list[Fill],
     grid: WeekGrid,
-    valid_columns: dict[int, int],
+    column_weeks: dict[int, int],
 ) -> list[ColorAssignment]:
     """Map empty-text teaching cells to legend subjects via cell fills.
 
@@ -52,24 +56,23 @@ def color_assignments(
     (elective weeks with neither text nor fill, like weeks 15/34 on the real
     IV-rok matrix) emit nothing, while non-teaching columns stay silent.
     """
-    if not valid_columns or not fills:
+    if not column_weeks or not fills:
         return []
-    bands = _teaching_band_centers(words)
-    if not bands:
+    week_centers = _teaching_band_centers(words)
+    if not week_centers:
         return []
-    rows = _group_row_centers(words)
-    if not rows:
+    row_centers = dict(_group_row_centers(words))
+    if not row_centers:
         return []
-    swatches = _legend_swatches(words, fills, _matrix_bottom(rows))
+    swatches = _legend_swatches(words, fills, _matrix_bottom(row_centers))
     if not swatches:
         return []
-    label_y = dict(rows)
     found: list[ColorAssignment] = []
     for row_number, row in enumerate(grid.rows):
         label = str(row[0]).strip() if row and row[0] else ""
         if not _GROUP_PATTERN.match(label):
             continue
-        if label not in label_y:
+        if label not in row_centers:
             raise ValueError(
                 f"page {grid.page} table {grid.table}: "
                 f"group {label!r} has no label geometry"
@@ -79,12 +82,12 @@ def color_assignments(
                 grid,
                 swatches,
                 fills,
-                bands,
-                label_y[label],
+                week_centers,
+                row_centers[label],
                 row,
                 row_number,
                 label,
-                valid_columns,
+                column_weeks,
             )
         )
     return found
@@ -94,26 +97,26 @@ def _row_assignments(
     grid: WeekGrid,
     swatches: list[Swatch],
     fills: list[Fill],
-    bands: dict[int, float],
+    week_centers: dict[int, float],
     center_y: float,
     row: tuple[str | None, ...],
     row_number: int,
     group: str,
-    valid_columns: dict[int, int],
+    column_weeks: dict[int, int],
 ) -> list[ColorAssignment]:
     found: list[ColorAssignment] = []
-    for column, week in valid_columns.items():
+    for column, week in column_weeks.items():
         if column >= len(row):
             continue
         cell = row[column]
         if cell is not None and str(cell).strip():
             continue
-        if week not in bands:
+        if week not in week_centers:
             raise ValueError(
                 f"page {grid.page} table {grid.table}: "
                 f"teaching week {week} has no header geometry"
             )
-        color = _fill_at(fills, bands[week], center_y)
+        color = _fill_at(fills, week_centers[week], center_y)
         if color is None:
             logger.debug("skipping blank teaching cell (group %s week %s)", group, week)
             continue
@@ -142,7 +145,7 @@ def _teaching_band_centers(words: list[Word]) -> dict[int, float]:
             anchors.setdefault(round(word.y0, 1), []).append(
                 ((word.x0 + word.x1) / 2, int(word.text))
             )
-    header = _topmost(anchors)
+    header = _pick_header_row(anchors)
     if header is None:
         return {}
     centers = sorted(header, key=lambda anchor: anchor[0])
@@ -152,7 +155,7 @@ def _teaching_band_centers(words: list[Word]) -> dict[int, float]:
     return {week: center for center, week in centers}
 
 
-def _topmost(
+def _pick_header_row(
     anchors: dict[float, list[tuple[float, int]]],
 ) -> list[tuple[float, int]] | None:
     """The header row: most week integers wins, ties go to the highest row."""
@@ -167,15 +170,15 @@ def _group_row_centers(words: list[Word]) -> list[tuple[str, float]]:
     rows = [
         (word.text.strip(), (word.y0 + word.y1) / 2)
         for word in words
-        if word.x1 < GROUP_X_MAX and word.text.strip().isdigit()
+        if word.x1 < LABEL_COLUMN_X and word.text.strip().isdigit()
     ]
     return sorted(rows, key=lambda row: row[1])
 
 
-def _matrix_bottom(rows: list[tuple[str, float]]) -> float:
+def _matrix_bottom(row_centers: dict[str, float]) -> float:
     """Y below the last group row separating the matrix from its legend."""
-    centers = [center for _, center in rows]
-    gaps = [later - earlier for earlier, later in zip(centers[1:], centers)]
+    centers = sorted(row_centers.values())
+    gaps = [later - earlier for earlier, later in itertools.pairwise(centers)]
     pitch = statistics.median(gaps) if gaps else 14.0
     return centers[-1] + pitch / 2
 
@@ -187,16 +190,20 @@ def _legend_swatches(
     swatches: list[Swatch] = []
     for fill in fills:
         width, height = fill.x1 - fill.x0, fill.y1 - fill.y0
-        if not (fill.x0 < GROUP_X_MAX and fill.y0 > bottom):
+        if not (fill.x0 < LABEL_COLUMN_X and fill.y0 > bottom):
             continue
-        if not (10 <= width <= 300 and 8 <= height <= 30):
+        if not (
+            SWATCH_MIN_WIDTH <= width <= SWATCH_MAX_WIDTH
+            and SWATCH_MIN_HEIGHT <= height <= SWATCH_MAX_HEIGHT
+        ):
             continue
         center = (fill.y0 + fill.y1) / 2
         line = sorted(
             (
                 word
                 for word in words
-                if LABEL_X_MIN <= word.x0 < LABEL_X_MAX and word.y0 <= center <= word.y1
+                if LABEL_COLUMN_X <= word.x0 < LEGEND_TEXT_X_MAX
+                and word.y0 <= center <= word.y1
             ),
             key=lambda word: word.x0,
         )
