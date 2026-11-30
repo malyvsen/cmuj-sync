@@ -1,5 +1,9 @@
 version: "3"
 
+vars:
+  PROJECTS:
+    sh: find . -mindepth 2 -name Taskfile.yml -exec dirname {} \; | sort
+
 tasks:
   init:
     desc: Set up the development environment
@@ -11,9 +15,6 @@ tasks:
   check:
     desc: Run all automated checks
     deps: [init]
-    vars:
-      PROJECTS:
-        sh: find . -mindepth 2 -name Taskfile.yml -exec dirname {} \;
     cmds:
       - for: { var: PROJECTS, as: PROJECT }
         cmd: task -d {{.PROJECT}} check
@@ -21,9 +22,6 @@ tasks:
   fix:
     desc: Apply safe formatting and lint fixes
     deps: [init]
-    vars:
-      PROJECTS:
-        sh: find . -mindepth 2 -name Taskfile.yml -exec dirname {} \;
     cmds:
       - for: { var: PROJECTS, as: PROJECT }
         cmd: task -d {{.PROJECT}} fix
