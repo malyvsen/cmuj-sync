@@ -3,7 +3,14 @@ name = "teaching-calendar"
 version = "0.1.0"
 description = "What academic time means: teaching-week to calendar-date resolution."
 requires-python = ">=3.15"
-dependencies = []
+dependencies = [
+    "calendar-types",
+    "pymupdf>=1.26.4",
+    "pyyaml>=6.0",
+]
+
+[tool.uv.sources]
+calendar-types = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]
