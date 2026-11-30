@@ -60,7 +60,13 @@ class Event:
 
     @property
     def stable_id(self) -> str:
-        """Deterministic id from source + group + start, for idempotent upserts."""
+        """Deterministic id from source + group + start, for idempotent upserts.
+
+        Frozen: pushed calendars already store this value, so the scheme must
+        not change without a migration. Re-uploads (new URL, shifted rows)
+        change this id for identical content; the push sink heals that with a
+        content-based fallback instead of duplicating (see gcal_push).
+        """
         key = "\n".join(
             (
                 self.source_ref.url,

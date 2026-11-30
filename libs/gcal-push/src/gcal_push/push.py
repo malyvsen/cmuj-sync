@@ -71,8 +71,40 @@ def push(
 
 
 def _upsert(service: Any, calendar_id: str, event: Event) -> str:
+    """Insert, patch, or backfill one event; identity migrates without orphans.
+
+    The stable_id scheme is frozen (see Event.stable_id): lookups first match
+    the current id exactly. When that misses, a content probe (same start
+    window, confirmed by sourceHash) catches events pushed under an older
+    identity — a re-uploaded file or shifted rows — and patches the new
+    identity onto them instead of inserting duplicates.
+    """
     body = _event_body(event)
-    existing = (
+    current = _find_by_stable_id(service, calendar_id, event) or _find_by_content(
+        service, calendar_id, event, body
+    )
+    if current is None:
+        created = service.events().insert(calendarId=calendar_id, body=body).execute()
+        logger.info("inserted %s as %s", event.title, created.get("id"))
+        return "inserted"
+    private = (current.get("extendedProperties") or {}).get("private", {})
+    if (
+        private.get(STABLE_ID_KEY)
+        == body["extendedProperties"]["private"][STABLE_ID_KEY]
+        and private.get(SOURCE_HASH_KEY)
+        == body["extendedProperties"]["private"][SOURCE_HASH_KEY]
+    ):
+        return "unchanged"
+    service.events().patch(
+        calendarId=calendar_id, eventId=current["id"], body=body
+    ).execute()
+    logger.info("updated %s (%s)", event.title, current["id"])
+    return "updated"
+
+
+def _find_by_stable_id(service: Any, calendar_id: str, event: Event) -> dict | None:
+    """Event carrying the current stable id, if it was pushed before."""
+    items = (
         service.events()
         .list(
             calendarId=calendar_id,
@@ -83,22 +115,30 @@ def _upsert(service: Any, calendar_id: str, event: Event) -> str:
         .execute()
         .get("items", [])
     )
-    if not existing:
-        created = service.events().insert(calendarId=calendar_id, body=body).execute()
-        logger.info("inserted %s as %s", event.title, created.get("id"))
-        return "inserted"
-    current = existing[0]
-    private = (current.get("extendedProperties") or {}).get("private", {})
-    if (
-        private.get(SOURCE_HASH_KEY)
-        == body["extendedProperties"]["private"][SOURCE_HASH_KEY]
-    ):
-        return "unchanged"
-    service.events().patch(
-        calendarId=calendar_id, eventId=current["id"], body=body
-    ).execute()
-    logger.info("updated %s (%s)", event.title, current["id"])
-    return "updated"
+    return items[0] if items else None
+
+
+def _find_by_content(
+    service: Any, calendar_id: str, event: Event, body: dict[str, Any]
+) -> dict | None:
+    """Same-start event with identical content: a re-upload identity change."""
+    items = (
+        service.events()
+        .list(
+            calendarId=calendar_id,
+            timeMin=event.start.isoformat(),
+            timeMax=event.end.isoformat(),
+            fields="items(id,extendedProperties)",
+        )
+        .execute()
+        .get("items", [])
+    )
+    want = body["extendedProperties"]["private"][SOURCE_HASH_KEY]
+    for item in items:
+        private = (item.get("extendedProperties") or {}).get("private", {})
+        if private.get(SOURCE_HASH_KEY) == want:
+            return item
+    return None
 
 
 def _event_body(event: Event) -> dict[str, Any]:
