@@ -5,19 +5,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Any, Literal, cast, get_args
 
 import yaml
 
 SourceKind = Literal["master-index", "rotation-matrix", "neurology-rozpis", "kalendarz"]
 
 REGISTRY_FILENAME = "sources.yaml"
-KINDS: tuple[str, ...] = (
-    "master-index",
-    "rotation-matrix",
-    "neurology-rozpis",
-    "kalendarz",
-)
+KINDS: tuple[str, ...] = get_args(SourceKind)
 
 
 @dataclass(frozen=True)
@@ -33,29 +28,29 @@ class Source:
     year: str = ""
 
 
-def list_sources(registry: Path | None = None) -> list[Source]:
+def list_sources(registry_path: Path | None = None) -> list[Source]:
     """Load every pinned source; empty groups means the file covers everyone."""
-    text = _read_text(registry)
+    text = _read_text(registry_path)
     data: Any = yaml.safe_load(text)
     return _parse(data)
 
 
-def get_source(key: str, registry: Path | None = None) -> Source:
+def get_source(key: str, registry_path: Path | None = None) -> Source:
     """Fetch one pinned source by key, failing fast on unknown keys."""
-    for source in list_sources(registry):
+    for source in list_sources(registry_path):
         if source.key == key:
             return source
     raise KeyError(f"unknown source key: {key}")
 
 
-def _read_text(registry: Path | None) -> str:
-    if registry is None:
+def _read_text(registry_path: Path | None) -> str:
+    if registry_path is None:
         return (
             files("cmuj_sources")
             .joinpath(REGISTRY_FILENAME)
             .read_text(encoding="utf-8")
         )
-    return registry.read_text(encoding="utf-8")
+    return registry_path.read_text(encoding="utf-8")
 
 
 def _parse(data: Any) -> list[Source]:

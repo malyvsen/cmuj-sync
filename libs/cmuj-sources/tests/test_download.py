@@ -107,4 +107,6 @@ def test_fetch_source_resolves_registry_key(stub, tmp_path):
         '    year: "IV"\n',
         encoding="utf-8",
     )
-    assert fetch_source("year-IV", cache_dir=tmp_path, registry=registry) == BODY_V1
+    assert (
+        fetch_source("year-IV", cache_dir=tmp_path, registry_path=registry) == BODY_V1
+    )
