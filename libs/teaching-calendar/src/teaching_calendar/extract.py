@@ -10,7 +10,14 @@ from dataclasses import dataclass
 import pymupdf
 
 _RANGE = re.compile(r"^(\d+)\s*[–—-]\s*(\d+)$")
-_AFTERNOON_HEADER = ("gr.", "wt", "sr", "czw", "pt")
+
+# A Gr. cell starts an afternoon header; matrix.py re-checks each weekday label
+# against its own teaching-weekday map and fails loudly when unknown.
+_GR_LABEL = "gr."
+_WEEKDAY_FOLDS = frozenset({"pn", "wt", "sr", "czw", "pt", "sob", "nd", "niedz"})
+
+# Afternoon grids are Gr. plus one to five weekday columns.
+_MAX_AFTERNOON_WEEKDAYS = 5
 _Y_TOLERANCE = 2.0
 
 
@@ -32,7 +39,7 @@ class AfternoonGrid:
     table: int
     start_week: int
     end_week: int
-    weekdays: tuple[str, str, str, str]
+    weekdays: tuple[str, ...]
     rows: tuple[tuple[str | None, ...], ...]
 
 
@@ -106,7 +113,7 @@ def extract_matrix_weeks(pdf_bytes: bytes) -> list[int]:
 def matrix_afternoon_grids(pdf_bytes: bytes) -> list[AfternoonGrid]:
     """Afternoon session grids with their tydzień X–Y caption ranges.
 
-    Recognizes Gr. + weekday header rows in any five-cell slice and pairs each
+    Recognizes Gr. + weekday header rows of any width and pairs each
     grid with the caption overlapping it most from above; this also finds grid
     4 embedded in the merged table 0, while its hours table is left out by
     the empty-row stop.
@@ -121,17 +128,18 @@ def matrix_afternoon_grids(pdf_bytes: bytes) -> list[AfternoonGrid]:
             text = table.extract()
             rows = table.rows
             for row_index, row in enumerate(text):
-                for offset in range(len(row) - 4):
-                    weekdays = _afternoon_header(row[offset : offset + 5])
+                for offset in range(len(row)):
+                    weekdays = _afternoon_header(row, offset)
                     if weekdays is None or row_index >= len(rows):
                         continue
+                    width = 1 + len(weekdays)
                     boxes = rows[row_index].cells
-                    if len(boxes) < offset + 5 or any(
-                        box is None for box in boxes[offset : offset + 5]
+                    if len(boxes) < offset + width or any(
+                        box is None for box in boxes[offset : offset + width]
                     ):
                         continue
                     top = rows[row_index].bbox[1]
-                    span = (boxes[offset][0], boxes[offset + 4][2], top)
+                    span = (boxes[offset][0], boxes[offset + width - 1][2], top)
                     start, end = _caption_range(
                         captions, span, page_number, table_number
                     )
@@ -142,7 +150,9 @@ def matrix_afternoon_grids(pdf_bytes: bytes) -> list[AfternoonGrid]:
                             start_week=start,
                             end_week=end,
                             weekdays=weekdays,
-                            rows=_sliced_data_rows(text[row_index + 1 :], offset),
+                            rows=_sliced_data_rows(
+                                text[row_index + 1 :], offset, width
+                            ),
                         )
                     )
     return grids
@@ -259,25 +269,29 @@ def _parse_week(text: str, row: list[str | None]) -> int:
         ) from None
 
 
-def _afternoon_header(
-    cells: list[str | None],
-) -> tuple[str, str, str, str] | None:
-    """The four weekday labels when five cells form a Gr. + weekday header."""
-    if tuple(_ascii_fold((cell or "").strip()) for cell in cells) != _AFTERNOON_HEADER:
+def _afternoon_header(row: list[str | None], offset: int) -> tuple[str, ...] | None:
+    """Weekday labels after a Gr. cell; None when this offset starts no grid."""
+    if _ascii_fold((row[offset] or "").strip()) != _GR_LABEL:
         return None
-    first, second, third, fourth = ((cell or "").strip() for cell in cells[1:])
-    return first, second, third, fourth
+    weekdays: list[str] = []
+    for cell in row[offset + 1 : offset + 1 + _MAX_AFTERNOON_WEEKDAYS]:
+        if _ascii_fold((cell or "").strip()) not in _WEEKDAY_FOLDS:
+            break
+        weekdays.append((cell or "").strip())
+    if not weekdays:
+        return None
+    return tuple(weekdays)
 
 
 def _sliced_data_rows(
-    text_rows: list[list[str | None]], offset: int
+    text_rows: list[list[str | None]], offset: int, width: int
 ) -> tuple[tuple[str | None, ...], ...]:
-    """Five-cell slices below a header, stopping at the first empty row."""
+    """Group rows below a header, stopping at the first empty row."""
     data: list[tuple[str | None, ...]] = []
     for row in text_rows:
-        if len(row) < offset + 5:
+        if len(row) < offset + width:
             break
-        cells = tuple(row[offset : offset + 5])
+        cells = tuple(row[offset : offset + width])
         if all(cell is None or not str(cell).strip() for cell in cells):
             break
         data.append(cells)

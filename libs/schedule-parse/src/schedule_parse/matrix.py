@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import difflib
 import logging
 import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import date, datetime
+from typing import cast
 
 from calendar_types import (
     WARSAW_TZ,
@@ -33,23 +35,15 @@ from .matrix_colors import color_assignments
 
 logger = logging.getLogger(__name__)
 
-# The rotation matrices parsed here run on the 5-day teaching system.
-MATRIX_SYSTEM: TeachingSystem = "five_day"
+# Built-in defaults for the current IV-rok matrix. Per-source registry fields
+# (subject_codes, session_labels, teaching_system, *_hours,
+# lecture_fanout_all_groups) extend or override these, so sources without them
+# parse exactly as before.
+DEFAULT_SYSTEM: TeachingSystem = "five_day"
 
-BLOCK_START_HOUR = 8
-BLOCK_START_MINUTE = 0
-BLOCK_END_HOUR = 13
-BLOCK_END_MINUTE = 30
-
-AFTERNOON_START_HOUR = 14
-AFTERNOON_START_MINUTE = 30
-AFTERNOON_END_HOUR = 16
-AFTERNOON_END_MINUTE = 45
-
-LECTURE_START_HOUR = 14
-LECTURE_START_MINUTE = 30
-LECTURE_END_HOUR = 16
-LECTURE_END_MINUTE = 0
+DEFAULT_BLOCK_HOURS = (8, 0, 13, 30)
+DEFAULT_AFTERNOON_HOURS = (14, 30, 16, 45)
+DEFAULT_LECTURE_HOURS = (14, 30, 16, 0)
 
 WEEKDAY_ISO = {
     "pn": 1,
@@ -75,6 +69,7 @@ SUBJECT_CODES = {
 
 GROUP_PATTERN = re.compile(r"^\d+$")
 MULTIPLIER_PATTERN = re.compile(r"^(\d+)x(.+)$")
+HOURS_PATTERN = re.compile(r"^(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})$")
 
 NON_SUBJECT_LABELS = {
     "fakultety / zajęcia dowolne",
@@ -82,6 +77,74 @@ NON_SUBJECT_LABELS = {
     "ferie zimowe",
     "sesja poprawkowa",
 }
+
+
+@dataclass(frozen=True)
+class _MatrixConfig:
+    """Effective per-source matrix configuration (registry fields over defaults)."""
+
+    subjects: dict[str, str]
+    session_labels: frozenset[str]
+    system: TeachingSystem
+    block_hours: tuple[int, int, int, int]
+    afternoon_hours: tuple[int, int, int, int]
+    lecture_hours: tuple[int, int, int, int]
+    lecture_fanout_all_groups: bool
+
+
+def _resolve_config(source: Source) -> _MatrixConfig:
+    """Merge registry overrides over the built-in matrix defaults."""
+    return _MatrixConfig(
+        subjects={**SUBJECT_CODES, **source.subject_codes},
+        session_labels=frozenset(
+            {label.casefold() for label in NON_SUBJECT_LABELS}
+            | {label.casefold() for label in source.session_labels}
+        ),
+        system=cast(TeachingSystem, source.teaching_system or DEFAULT_SYSTEM),
+        block_hours=_resolve_hours(
+            source.block_hours, "block_hours", source.key, DEFAULT_BLOCK_HOURS
+        ),
+        afternoon_hours=_resolve_hours(
+            source.afternoon_hours,
+            "afternoon_hours",
+            source.key,
+            DEFAULT_AFTERNOON_HOURS,
+        ),
+        lecture_hours=_resolve_hours(
+            source.lecture_hours, "lecture_hours", source.key, DEFAULT_LECTURE_HOURS
+        ),
+        lecture_fanout_all_groups=source.lecture_fanout_all_groups,
+    )
+
+
+def _resolve_hours(
+    raw: str, field: str, key: str, default: tuple[int, int, int, int]
+) -> tuple[int, int, int, int]:
+    """Parse an optional "HH:MM-HH:MM" registry range, failing fast when malformed."""
+    if not raw:
+        return default
+    match = HOURS_PATTERN.match(raw.strip())
+    if match is None:
+        raise ValueError(
+            f"source {key!r} has invalid {field}: {raw!r} (expected 'HH:MM-HH:MM')"
+        )
+    start_hour, start_minute, end_hour, end_minute = (
+        int(match.group(1)),
+        int(match.group(2)),
+        int(match.group(3)),
+        int(match.group(4)),
+    )
+    if (
+        start_hour > 23
+        or end_hour > 23
+        or start_minute > 59
+        or end_minute > 59
+        or (end_hour, end_minute) <= (start_hour, start_minute)
+    ):
+        raise ValueError(
+            f"source {key!r} has invalid {field}: {raw!r} (expected 'HH:MM-HH:MM')"
+        )
+    return (start_hour, start_minute, end_hour, end_minute)
 
 
 @dataclass(frozen=True)
@@ -94,6 +157,7 @@ class _TeachingColumn:
 
 def parse_year_matrix(data: bytes, source: Source) -> list[Event]:
     """Parse an IV-rok style rotation matrix into per-date block placeholders."""
+    config = _resolve_config(source)
     calendar = load_default_calendar()
     grids = matrix_week_grids(data)
     afternoon = matrix_afternoon_grids(data)
@@ -101,10 +165,9 @@ def parse_year_matrix(data: bytes, source: Source) -> list[Event]:
     graphics: dict[int, tuple[list[Word], list[Fill]]] = {}
     events: list[Event] = []
     for grid in grids:
-        teaching = _teaching_columns(grid, source, calendar)
-        morning = _grid_text_events(grid, source, teaching) + _color_morning_events(
-            grid, source, teaching, graphics, data
-        )
+        teaching = _teaching_columns(grid, calendar, config)
+        morning = _grid_text_events(grid, source, teaching, config)
+        morning += _color_morning_events(grid, source, teaching, graphics, data, config)
         if not morning and _has_group_rows(grid):
             logger.warning(
                 "page %s table %s: group rows present but no morning assignments",
@@ -113,7 +176,7 @@ def parse_year_matrix(data: bytes, source: Source) -> list[Event]:
             )
         events.extend(morning)
     for grid in afternoon:
-        events.extend(_afternoon_events(grid, source, calendar))
+        events.extend(_afternoon_events(grid, source, calendar, config))
     return sorted(events)
 
 
@@ -145,7 +208,7 @@ def _is_group_label(value: str | None) -> bool:
 
 
 def _teaching_columns(
-    grid: WeekGrid, source: Source, calendar: TeachingCalendar
+    grid: WeekGrid, calendar: TeachingCalendar, config: _MatrixConfig
 ) -> dict[int, _TeachingColumn]:
     """Map column index to its teaching week and dates, skipping gaps loudly."""
     teaching: dict[int, _TeachingColumn] = {}
@@ -154,14 +217,16 @@ def _teaching_columns(
             continue
         try:
             teaching[column] = _TeachingColumn(
-                week, week_dates(calendar, MATRIX_SYSTEM, week)
+                week, week_dates(calendar, config.system, week)
             )
         except UnknownWeekError:
-            _reject_real_subjects(grid, column, week)
+            _reject_real_subjects(grid, column, week, config)
     return teaching
 
 
-def _reject_real_subjects(grid: WeekGrid, column: int, week: int) -> None:
+def _reject_real_subjects(
+    grid: WeekGrid, column: int, week: int, config: _MatrixConfig
+) -> None:
     cells = [
         str(row[column]).strip()
         for row in grid.rows
@@ -169,7 +234,7 @@ def _reject_real_subjects(grid: WeekGrid, column: int, week: int) -> None:
     ]
     for cell in cells:
         for token in cell.split():
-            if _resolve_code(token) is not None:
+            if _resolve_code(token, config.subjects) is not None:
                 raise ValueError(
                     f"page {grid.page} table {grid.table}: "
                     f"real subject {token!r} under non-teaching week {week}"
@@ -190,6 +255,7 @@ def _color_morning_events(
     teaching: dict[int, _TeachingColumn],
     graphics: dict[int, tuple[list[Word], list[Fill]]],
     data: bytes,
+    config: _MatrixConfig,
 ) -> list[Event]:
     """Morning block events resolved from cell fills via the legend."""
     words, fills = _graphics_for(data, graphics, grid.page)
@@ -207,6 +273,7 @@ def _color_morning_events(
                 None,
                 assignment.week,
                 resolved.dates,
+                config.block_hours,
             )
         )
     return events
@@ -224,7 +291,10 @@ def _graphics_for(
 
 
 def _afternoon_events(
-    grid: AfternoonGrid, source: Source, calendar: TeachingCalendar
+    grid: AfternoonGrid,
+    source: Source,
+    calendar: TeachingCalendar,
+    config: _MatrixConfig,
 ) -> list[Event]:
     """Afternoon sessions expanded from a caption week range to single dates."""
     iso_days = [_weekday_iso(label, grid) for label in grid.weekdays]
@@ -238,13 +308,13 @@ def _afternoon_events(
             )
             continue
         group = str(raw_label).strip()
-        for day_index, cell in enumerate(row[1:5]):
+        for day_index, cell in enumerate(row[1 : 1 + len(grid.weekdays)]):
             if cell is None or not str(cell).strip():
                 continue
             weekday = grid.weekdays[day_index]
             for token in str(cell).strip().split():
                 subject = _resolve_or_raise(
-                    token, grid.page, grid.table, row_number, day_index + 1
+                    token, grid.page, grid.table, row_number, day_index + 1, config
                 )
                 events.extend(
                     _session_events(
@@ -256,6 +326,7 @@ def _afternoon_events(
                         subject,
                         weekday,
                         iso_days[day_index],
+                        config,
                     )
                 )
     return events
@@ -270,12 +341,14 @@ def _session_events(
     subject: str,
     weekday: str,
     iso_day: int,
+    config: _MatrixConfig,
 ) -> list[Event]:
-    """One 14:30–16:45 event per matching date across the caption week range."""
+    """One afternoon event per matching date across the caption week range."""
     events: list[Event] = []
+    start_hour, start_minute, end_hour, end_minute = config.afternoon_hours
     for week in range(grid.start_week, grid.end_week + 1):
         matching = _dates_for_weekday(
-            week_dates(calendar, MATRIX_SYSTEM, week), iso_day
+            week_dates(calendar, config.system, week), iso_day
         )
         if not matching:
             logger.warning(
@@ -296,10 +369,10 @@ def _session_events(
                     group,
                     subject,
                     day,
-                    AFTERNOON_START_HOUR,
-                    AFTERNOON_START_MINUTE,
-                    AFTERNOON_END_HOUR,
-                    AFTERNOON_END_MINUTE,
+                    start_hour,
+                    start_minute,
+                    end_hour,
+                    end_minute,
                     f"tydzień {grid.start_week}-{grid.end_week}; "
                     f"{weekday}; {source.key}",
                 )
@@ -340,6 +413,7 @@ def _grid_text_events(
     grid: WeekGrid,
     source: Source,
     teaching: dict[int, _TeachingColumn],
+    config: _MatrixConfig,
 ) -> list[Event]:
     """Text-cell events in one matrix grid: morning blocks plus e-learning rows."""
     events: list[Event] = []
@@ -351,7 +425,9 @@ def _grid_text_events(
         if _is_group_label(raw_label):
             group = str(raw_label).strip()
             events.extend(
-                _morning_row_events(grid, source, row, row_number, group, teaching)
+                _morning_row_events(
+                    grid, source, row, row_number, group, teaching, config
+                )
             )
             continue
         label = str(raw_label).strip() if raw_label else ""
@@ -359,7 +435,15 @@ def _grid_text_events(
         if iso_day is not None:
             events.extend(
                 _lecture_events(
-                    grid, source, row, row_number, label, iso_day, teaching, groups
+                    grid,
+                    source,
+                    row,
+                    row_number,
+                    label,
+                    iso_day,
+                    teaching,
+                    groups,
+                    config,
                 )
             )
             continue
@@ -379,18 +463,31 @@ def _lecture_events(
     iso_day: int,
     teaching: dict[int, _TeachingColumn],
     groups: list[str],
+    config: _MatrixConfig,
 ) -> list[Event]:
-    """Year-wide e-learning lectures fanned out to one event per file group."""
+    """Year-wide e-learning lectures fanned out to one event per file group.
+
+    Fan-out is explicit, not incidental: lecture rows carry no per-group target
+    in today's file shape, so every lecture applies to every group. A source
+    that disables lecture_fanout_all_groups fails fast here instead, until a
+    future file shape provides real per-row targets.
+    """
     events: list[Event] = []
+    start_hour, start_minute, end_hour, end_minute = config.lecture_hours
     for column, resolved in teaching.items():
         if column >= len(row):
             continue
         cell = row[column]
         if cell is None or not str(cell).strip():
             continue
+        if not config.lecture_fanout_all_groups:
+            raise ValueError(
+                f"source {source.key!r} page {grid.page} table {grid.table} "
+                f"row {row_number}: lecture rows carry no per-group target"
+            )
         for token in str(cell).strip().split():
             subject = _resolve_or_raise(
-                token, grid.page, grid.table, row_number, column
+                token, grid.page, grid.table, row_number, column, config
             )
             matching = _dates_for_weekday(resolved.dates, iso_day)
             if not matching:
@@ -414,10 +511,10 @@ def _lecture_events(
                             group,
                             subject,
                             day,
-                            LECTURE_START_HOUR,
-                            LECTURE_START_MINUTE,
-                            LECTURE_END_HOUR,
-                            LECTURE_END_MINUTE,
+                            start_hour,
+                            start_minute,
+                            end_hour,
+                            end_minute,
                             f"Tydzień dydaktyczny {resolved.week}; "
                             f"kod {token}; {source.key}",
                         )
@@ -441,6 +538,7 @@ def _morning_row_events(
     row_number: int,
     group: str,
     teaching: dict[int, _TeachingColumn],
+    config: _MatrixConfig,
 ) -> list[Event]:
     """Morning blocks from one group row's text cells; electives stay silent."""
     events: list[Event] = []
@@ -451,12 +549,12 @@ def _morning_row_events(
         if cell is None or not str(cell).strip():
             continue
         cell_text = str(cell).strip()
-        if cell_text.casefold() in NON_SUBJECT_LABELS:
+        if cell_text.casefold() in config.session_labels:
             logger.debug("skipping elective/session label %r", cell_text)
             continue
         for token in cell_text.split():
             subject = _resolve_or_raise(
-                token, grid.page, grid.table, row_number, column
+                token, grid.page, grid.table, row_number, column, config
             )
             events.extend(
                 _block_events(
@@ -468,33 +566,49 @@ def _morning_row_events(
                     token,
                     resolved.week,
                     resolved.dates,
+                    config.block_hours,
                 )
             )
     return events
 
 
-def _resolve_or_raise(token: str, page: int, table: int, row: int, column: int) -> str:
+def _resolve_or_raise(
+    token: str,
+    page: int,
+    table: int,
+    row: int,
+    column: int,
+    config: _MatrixConfig,
+) -> str:
     """Subject name for one cell token, loud with its cell coordinates."""
-    subject = _resolve_code(token)
-    if subject is None:
-        logger.error(
-            "unrecognized subject abbreviation: %r (page %s table %s row %s col %s)",
-            token,
-            page,
-            table,
-            row,
-            column,
-        )
-        raise ValueError(f"unrecognized subject abbreviation: {token!r}")
-    return subject
+    subject = _resolve_code(token, config.subjects)
+    if subject is not None:
+        return subject
+    known = [*config.subjects, *sorted(config.session_labels)]
+    hints = difflib.get_close_matches(token, known, n=3, cutoff=0.6)
+    hint = (
+        f"; closest known: {', '.join(repr(hint) for hint in hints)}" if hints else ""
+    )
+    logger.error(
+        "unrecognized subject abbreviation: %r (page %s table %s row %s col %s)",
+        token,
+        page,
+        table,
+        row,
+        column,
+    )
+    raise ValueError(
+        f"unrecognized subject abbreviation: {token!r} "
+        f"(page {page} table {table} row {row} col {column}){hint}"
+    )
 
 
-def _resolve_code(token: str) -> str | None:
-    if token in SUBJECT_CODES:
-        return SUBJECT_CODES[token]
+def _resolve_code(token: str, subjects: dict[str, str]) -> str | None:
+    if token in subjects:
+        return subjects[token]
     multiplier = MULTIPLIER_PATTERN.match(token)
-    if multiplier and multiplier.group(2) in SUBJECT_CODES:
-        return SUBJECT_CODES[multiplier.group(2)]
+    if multiplier and multiplier.group(2) in subjects:
+        return subjects[multiplier.group(2)]
     return None
 
 
@@ -507,9 +621,11 @@ def _block_events(
     code: str | None,
     week: int,
     dates: list[date],
+    hours: tuple[int, int, int, int],
 ) -> list[Event]:
-    """One 8:00–13:30 event per teaching date; `code` refines the description."""
+    """One block event per teaching date; `code` refines the description."""
     detail = f"kod {code}; " if code else ""
+    start_hour, start_minute, end_hour, end_minute = hours
     return [
         _event_on_day(
             source,
@@ -519,10 +635,10 @@ def _block_events(
             group,
             subject,
             day,
-            BLOCK_START_HOUR,
-            BLOCK_START_MINUTE,
-            BLOCK_END_HOUR,
-            BLOCK_END_MINUTE,
+            start_hour,
+            start_minute,
+            end_hour,
+            end_minute,
             f"Tydzień dydaktyczny {week}; {detail}{source.key}",
         )
         for day in dates

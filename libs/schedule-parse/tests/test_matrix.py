@@ -496,3 +496,74 @@ def test_lecture_unknown_code_raises(source):
     )
     with pytest.raises(ValueError, match="unrecognized subject abbreviation"):
         parse_year_matrix(data, source)
+
+
+def test_custom_subject_code_from_source():
+    custom = Source(
+        key="test-matrix",
+        url="https://example.test/IV-rok.pdf",
+        kind="rotation-matrix",
+        academic_year="2026/2027",
+        year="IV",
+        subject_codes={"KAR": "Kardiologia"},
+    )
+    data = matrix_pdf(
+        [
+            ["Grupa \\ Tydzień", "1"],
+            ["8", "KAR"],
+        ]
+    )
+    events = parse_year_matrix(data, custom)
+    assert len(events) == 5
+    assert {event.subject for event in events} == {"Kardiologia"}
+    assert events[0].title == "Kardiologia (blok 8)"
+    assert "kod KAR" in events[0].description
+
+
+def test_custom_session_label_from_source_is_silent(caplog):
+    custom = Source(
+        key="test-matrix",
+        url="https://example.test/IV-rok.pdf",
+        kind="rotation-matrix",
+        academic_year="2026/2027",
+        year="IV",
+        session_labels=("sesja letnia",),
+    )
+    data = matrix_pdf(
+        [
+            ["Grupa \\ Tydzień", "1"],
+            ["8", "Sesja letnia"],
+        ]
+    )
+    with caplog.at_level("WARNING"):
+        assert parse_year_matrix(data, custom) == []
+    assert "no morning assignments" in caplog.text
+
+
+def test_unconfigured_session_label_raises_with_coordinates_and_hints(source):
+    data = matrix_pdf(
+        [
+            ["Grupa \\ Tydzień", "1"],
+            ["8", "Nue"],
+        ]
+    )
+    with pytest.raises(ValueError) as excinfo:
+        parse_year_matrix(data, source)
+    message = str(excinfo.value)
+    assert "page 0 table 0 row 0 col 1" in message
+    assert "'Neu'" in message
+
+
+def test_monday_afternoon_column_expands(source):
+    data = afternoon_matrix_pdf(
+        ["Gr.", "Pn", "Wt"],
+        [["8", "EBM", ""]],
+        "tydzien 1-2",
+    )
+    events = parse_year_matrix(data, source)
+    assert [event.start for event in events] == [
+        datetime(2026, 10, 5, 14, 30, tzinfo=WARSAW_TZ),
+        datetime(2026, 10, 12, 14, 30, tzinfo=WARSAW_TZ),
+    ]
+    assert all(event.end.hour == 16 and event.end.minute == 45 for event in events)
+    assert all(event.subject == "Evidence-based medicine" for event in events)

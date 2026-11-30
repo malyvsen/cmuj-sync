@@ -203,3 +203,13 @@ def test_afternoon_grid_without_caption_raises():
     )
     with pytest.raises(ValueError, match="no tydzień caption"):
         matrix_afternoon_grids(pdf)
+
+
+def test_afternoon_header_accepts_fewer_weekday_columns():
+    pdf = afternoon_pdf(
+        [(["Gr.", "Pn", "Wt"], [["1", "EBM", "ZDR"]])],
+        [("tydzien 1-2", 20.0)],
+    )
+    (grid,) = matrix_afternoon_grids(pdf)
+    assert grid.weekdays == ("Pn", "Wt")
+    assert grid.rows == (("1", "EBM", "ZDR"),)

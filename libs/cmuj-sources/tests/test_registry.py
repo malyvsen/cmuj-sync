@@ -110,3 +110,65 @@ def test_rejects_non_http_url(tmp_path):
     )
     with pytest.raises(ValueError, match="non-HTTP"):
         list_sources(path)
+
+
+def test_matrix_overrides_default_to_todays_values(tmp_path):
+    path = write_registry(
+        tmp_path,
+        "sources:\n"
+        "  - key: m\n"
+        "    url: https://example.test/m.pdf\n"
+        "    kind: rotation-matrix\n"
+        '    academic_year: "2026/2027"\n'
+        '    year: "IV"\n'
+        "    subject_codes: {KAR: Kardiologia}\n"
+        "    session_labels: [sesja letnia]\n"
+        "    teaching_system: five_day\n"
+        "    block_hours: 08:00-13:30\n"
+        "    afternoon_hours: 14:30-16:45\n"
+        "    lecture_hours: 14:30-16:00\n"
+        "    lecture_fanout_all_groups: false\n",
+    )
+    (source,) = list_sources(path)
+    assert source.subject_codes == {"KAR": "Kardiologia"}
+    assert source.session_labels == ("sesja letnia",)
+    assert source.teaching_system == "five_day"
+    assert source.block_hours == "08:00-13:30"
+    assert source.afternoon_hours == "14:30-16:45"
+    assert source.lecture_hours == "14:30-16:00"
+    assert source.lecture_fanout_all_groups is False
+
+
+def test_matrix_defaults_match_todays_file(tmp_path):
+    path = write_registry(
+        tmp_path,
+        "sources:\n"
+        "  - key: m\n"
+        "    url: https://example.test/m.pdf\n"
+        "    kind: rotation-matrix\n"
+        '    academic_year: "2026/2027"\n'
+        '    year: "IV"\n',
+    )
+    (source,) = list_sources(path)
+    assert source.subject_codes == {}
+    assert source.session_labels == ()
+    assert source.teaching_system == ""
+    assert source.block_hours == ""
+    assert source.afternoon_hours == ""
+    assert source.lecture_hours == ""
+    assert source.lecture_fanout_all_groups is True
+
+
+def test_rejects_unknown_teaching_system(tmp_path):
+    path = write_registry(
+        tmp_path,
+        "sources:\n"
+        "  - key: m\n"
+        "    url: https://example.test/m.pdf\n"
+        "    kind: rotation-matrix\n"
+        '    academic_year: "2026/2027"\n'
+        '    year: "IV"\n'
+        "    teaching_system: three_day\n",
+    )
+    with pytest.raises(ValueError, match="teaching system"):
+        list_sources(path)
