@@ -4,6 +4,7 @@ import pytest
 from teaching_calendar import (
     Fill,
     extract_matrix_weeks,
+    matrix_afternoon_grids,
     matrix_week_grids,
     page_graphics,
 )
@@ -134,4 +135,87 @@ def wide_matrix_pdf(header, row):
                 cell,
             )
             x += width
+    return doc.tobytes()
+
+
+def test_afternoon_grids_carry_week_ranges():
+    pdf = afternoon_pdf(
+        [
+            (
+                ["Gr.", "Wt", "Sr", "Czw", "Pt"],
+                [["1", "", "EBM", "", ""], ["2", "ZDR", "", "", "PM"]],
+            ),
+            (["Gr.", "Wt", "Sr", "Czw", "Pt"], [["1", "", "", "EBM", ""]]),
+        ],
+        [("tydzien 1-7", 20.0), ("tydzien 8-15", 500.0)],
+    )
+    grids = matrix_afternoon_grids(pdf)
+    assert [(grid.start_week, grid.end_week) for grid in grids] == [(1, 7), (8, 15)]
+    assert grids[0].weekdays == ("Wt", "Sr", "Czw", "Pt")
+    assert grids[0].rows == (("1", "", "EBM", "", ""), ("2", "ZDR", "", "", "PM"))
+
+
+def test_afternoon_grid_found_in_merged_table_slice():
+    pdf = merged_afternoon_pdf()
+    (grid,) = matrix_afternoon_grids(pdf)
+    assert (grid.start_week, grid.end_week) == (20, 26)
+    assert grid.rows == (("1", "", "EBM", "", ""), ("2", "ZDR", "", "", ""))
+
+
+def test_afternoon_grid_without_caption_raises():
+    pdf = afternoon_pdf(
+        [(["Gr.", "Wt", "Sr", "Czw", "Pt"], [["1", "", "EBM", "", ""]])],
+        [],
+    )
+    with pytest.raises(ValueError, match="no tydzień caption"):
+        matrix_afternoon_grids(pdf)
+
+
+def afternoon_pdf(tables, captions):
+    """Afternoon grids with tydzien captions above, mirroring real page 1."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=1200, height=400)
+    x0 = 20.0
+    for header, rows in tables:
+        widths = [60] + [80] * (len(header) - 1)
+        for i, line in enumerate([header] + rows):
+            x = x0
+            for cell, width in zip(line, widths):
+                rect = pymupdf.Rect(x, 60 + i * 26, x + width, 60 + (i + 1) * 26)
+                page.draw_rect(rect)
+                page.insert_textbox(
+                    pymupdf.Rect(rect.x0 + 2, rect.y0 + 2, rect.x1 - 2, rect.y1 - 2),
+                    cell,
+                )
+                x += width
+        x0 += sum(widths) + 60
+    for text, cx in captions:
+        page.insert_textbox(pymupdf.Rect(cx, 20, cx + 120, 40), text)
+    return doc.tobytes()
+
+
+def merged_afternoon_pdf():
+    """One wide table with the afternoon grid sliced at an offset, like grid 4."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=900, height=400)
+    widths = [60] + [80] * 7
+    lines = [
+        ["H0", "H1", "H2", "Gr.", "Wt", "Sr", "Czw", "Pt"],
+        ["a", "b", "c", "1", "", "EBM", "", ""],
+        ["d", "e", "f", "2", "ZDR", "", "", ""],
+        ["Anestezjologia", "15", "13", "", "", "", "", ""],
+        ["Chirurgia", "8", "20", "", "", "", "", ""],
+    ]
+    for i, line in enumerate(lines):
+        x = 20.0
+        for cell, width in zip(line, widths):
+            rect = pymupdf.Rect(x, 60 + i * 26, x + width, 60 + (i + 1) * 26)
+            page.draw_rect(rect)
+            page.insert_textbox(
+                pymupdf.Rect(rect.x0 + 2, rect.y0 + 2, rect.x1 - 2, rect.y1 - 2),
+                cell,
+            )
+            x += width
+    page.insert_textbox(pymupdf.Rect(30, 20, 150, 40), "tydzien 1-7")
+    page.insert_textbox(pymupdf.Rect(300, 20, 420, 40), "tydzien 20-26")
     return doc.tobytes()

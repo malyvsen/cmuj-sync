@@ -172,6 +172,7 @@ def test_hand_built_grid_real_subject_under_gap_week_raises(source, monkeypatch)
         rows=(("8", "Neu", "Neu"),),
     )
     monkeypatch.setattr(matrix_mod, "matrix_week_grids", lambda data: [grid])
+    monkeypatch.setattr(matrix_mod, "matrix_afternoon_grids", lambda data: [])
     with pytest.raises(ValueError, match="non-teaching week 18"):
         parse_year_matrix(b"ignored", source)
 
@@ -184,6 +185,7 @@ def test_hand_built_grid_session_shards_warn_skip(source, monkeypatch, caplog):
         rows=(("8", "E", "OW"),),
     )
     monkeypatch.setattr(matrix_mod, "matrix_week_grids", lambda data: [grid])
+    monkeypatch.setattr(matrix_mod, "matrix_afternoon_grids", lambda data: [])
     monkeypatch.setattr(matrix_mod, "page_graphics", lambda data, page: ([], []))
     with caplog.at_level("WARNING"):
         events = parse_year_matrix(b"ignored", source)
@@ -361,3 +363,93 @@ def test_empty_morning_grid_warns(source, caplog):
     with caplog.at_level("WARNING"):
         assert parse_year_matrix(data, source) == []
     assert "no morning assignments" in caplog.text
+
+
+def afternoon_matrix_pdf(header, body, caption, caption_x=20.0):
+    doc = pymupdf.open()
+    page = doc.new_page(width=700, height=300)
+    page.insert_textbox(pymupdf.Rect(caption_x, 20, caption_x + 120, 40), caption)
+    widths = [60, 80, 80, 80, 80]
+    for i, line in enumerate([header] + body):
+        x = 20.0
+        for cell, width in zip(line, widths):
+            rect = pymupdf.Rect(x, 60 + i * 26, x + width, 60 + (i + 1) * 26)
+            page.draw_rect(rect)
+            page.insert_textbox(
+                pymupdf.Rect(rect.x0 + 2, rect.y0 + 2, rect.x1 - 2, rect.y1 - 2),
+                cell,
+            )
+            x += width
+    return doc.tobytes()
+
+
+def test_afternoon_sessions_expand_by_weekday(source):
+    data = afternoon_matrix_pdf(
+        ["Gr.", "Wt", "Sr", "Czw", "Pt"],
+        [["8", "EBM", "", "ZDR", ""]],
+        "tydzien 1-2",
+    )
+    events = parse_year_matrix(data, source)
+    assert len(events) == 4
+    by_day = {(event.start.day, event.start.month): event for event in events}
+    tue = by_day[(6, 10)]
+    assert tue.start == datetime(2026, 10, 6, 14, 30, tzinfo=WARSAW_TZ)
+    assert tue.end == datetime(2026, 10, 6, 16, 45, tzinfo=WARSAW_TZ)
+    assert tue.subject == "Evidence-based medicine"
+    assert tue.title == "Evidence-based medicine (blok 8)"
+    assert tue.description == "tydzień 1-2; Wt; test-matrix"
+    assert tue.source_ref.page == 0
+    assert tue.source_ref.table == 0
+    assert tue.source_ref.row == 0
+    assert by_day[(13, 10)].subject == "Evidence-based medicine"
+    assert by_day[(8, 10)].subject == "Zdrowie publiczne"
+    assert by_day[(15, 10)].subject == "Zdrowie publiczne"
+
+
+def test_afternoon_holiday_weekday_warn_skips(source, caplog):
+    data = afternoon_matrix_pdf(
+        ["Gr.", "Wt", "Sr", "Czw", "Pt"],
+        [["8", "", "EBM", "", ""]],
+        "tydzien 5-6",
+    )
+    with caplog.at_level("WARNING"):
+        events = parse_year_matrix(data, source)
+    assert [event.start for event in events] == [
+        datetime(2026, 11, 4, 14, 30, tzinfo=WARSAW_TZ)
+    ]
+    assert "week 6" in caplog.text
+
+
+def test_afternoon_unknown_week_raises(source):
+    data = afternoon_matrix_pdf(
+        ["Gr.", "Wt", "Sr", "Czw", "Pt"],
+        [["8", "", "EBM", "", ""]],
+        "tydzien 16-17",
+    )
+    with pytest.raises(KeyError, match="unknown teaching week"):
+        parse_year_matrix(data, source)
+
+
+def test_afternoon_unknown_code_raises(source, caplog):
+    data = afternoon_matrix_pdf(
+        ["Gr.", "Wt", "Sr", "Czw", "Pt"],
+        [["8", "", "XYZ", "", ""]],
+        "tydzien 1-2",
+    )
+    with (
+        caplog.at_level("ERROR"),
+        pytest.raises(ValueError, match="unrecognized subject abbreviation"),
+    ):
+        parse_year_matrix(data, source)
+    assert "XYZ" in caplog.text
+
+
+def test_afternoon_hours_rows_ignored(source):
+    data = afternoon_matrix_pdf(
+        ["Gr.", "Wt", "Sr", "Czw", "Pt"],
+        [["8", "EBM", "", "", ""], ["Przedmiot", "30", "6", "", "36"]],
+        "tydzien 1-2",
+    )
+    events = parse_year_matrix(data, source)
+    assert len(events) == 2
+    assert {event.group for event in events} == {"8"}

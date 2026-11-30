@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+import unicodedata
 from dataclasses import dataclass
 from datetime import date, datetime
 
@@ -16,11 +17,13 @@ from calendar_types import (
 )
 from cmuj_sources import Source
 from teaching_calendar import (
+    AfternoonGrid,
     Fill,
     UnknownWeekError,
     WeekGrid,
     Word,
     load_default_calendar,
+    matrix_afternoon_grids,
     matrix_week_grids,
     page_graphics,
     week_dates,
@@ -37,6 +40,22 @@ BLOCK_START_HOUR = 8
 BLOCK_START_MINUTE = 0
 BLOCK_END_HOUR = 13
 BLOCK_END_MINUTE = 30
+
+AFTERNOON_START_HOUR = 14
+AFTERNOON_START_MINUTE = 30
+AFTERNOON_END_HOUR = 16
+AFTERNOON_END_MINUTE = 45
+
+WEEKDAY_ISO = {
+    "pn": 1,
+    "wt": 2,
+    "sr": 3,
+    "czw": 4,
+    "pt": 5,
+    "sob": 6,
+    "nd": 7,
+    "niedz": 7,
+}
 
 SUBJECT_CODES = {
     "Neu": "Neurologia",
@@ -72,7 +91,8 @@ def parse_year_matrix(data: bytes, source: Source) -> list[Event]:
     """Parse an IV-rok style rotation matrix into per-date block placeholders."""
     calendar = load_default_calendar()
     grids = matrix_week_grids(data)
-    _validate_groups(grids, source)
+    afternoon = matrix_afternoon_grids(data)
+    _validate_groups(grids, afternoon, source)
     graphics: dict[int, tuple[list[Word], list[Fill]]] = {}
     events: list[Event] = []
     for grid in grids:
@@ -86,15 +106,24 @@ def parse_year_matrix(data: bytes, source: Source) -> list[Event]:
                 grid.table,
             )
         events.extend(morning)
+    for grid in afternoon:
+        events.extend(_afternoon_events(grid, source, calendar))
     return sorted(events)
 
 
-def _validate_groups(grids: list[WeekGrid], source: Source) -> None:
+def _validate_groups(
+    grids: list[WeekGrid], afternoon: list[AfternoonGrid], source: Source
+) -> None:
     if not source.groups:
         return
     file_groups = {
         str(row[0]).strip()
         for grid in grids
+        for row in grid.rows
+        if row and _is_group_label(row[0])
+    } | {
+        str(row[0]).strip()
+        for grid in afternoon
         for row in grid.rows
         if row and _is_group_label(row[0])
     }
@@ -177,6 +206,137 @@ def _color_events(
             )
         )
     return events
+
+
+def _afternoon_events(
+    grid: AfternoonGrid, source: Source, calendar: TeachingCalendar
+) -> list[Event]:
+    """Afternoon sessions expanded from a caption week range to single dates."""
+    iso_days = [_weekday_iso(label, grid) for label in grid.weekdays]
+    events: list[Event] = []
+    for row_number, row in enumerate(grid.rows):
+        raw_label = row[0] if row else None
+        if not _is_group_label(raw_label):
+            logger.debug(
+                "skipping non-group afternoon row %r",
+                str(raw_label).strip() if raw_label else "",
+            )
+            continue
+        group = str(raw_label).strip()
+        for day_index, cell in enumerate(row[1:5]):
+            if cell is None or not str(cell).strip():
+                continue
+            weekday = grid.weekdays[day_index]
+            for token in str(cell).strip().split():
+                subject = _resolve_code(token)
+                if subject is None:
+                    logger.error(
+                        "unrecognized subject abbreviation: %r "
+                        "(page %s table %s row %s col %s)",
+                        token,
+                        grid.page,
+                        grid.table,
+                        row_number,
+                        day_index + 1,
+                    )
+                    raise ValueError(f"unrecognized subject abbreviation: {token!r}")
+                events.extend(
+                    _session_events(
+                        grid,
+                        source,
+                        calendar,
+                        row_number,
+                        group,
+                        subject,
+                        weekday,
+                        iso_days[day_index],
+                    )
+                )
+    return events
+
+
+def _session_events(
+    grid: AfternoonGrid,
+    source: Source,
+    calendar: TeachingCalendar,
+    row_number: int,
+    group: str,
+    subject: str,
+    weekday: str,
+    iso_day: int,
+) -> list[Event]:
+    """One 14:30–16:45 event per matching date across the caption week range."""
+    events: list[Event] = []
+    for week in range(grid.start_week, grid.end_week + 1):
+        matching = _dates_for_weekday(
+            week_dates(calendar, MATRIX_SYSTEM, week), iso_day
+        )
+        if not matching:
+            logger.warning(
+                "skipping %s with no date in teaching week %s (page %s table %s)",
+                weekday,
+                week,
+                grid.page,
+                grid.table,
+            )
+            continue
+        for day in matching:
+            events.append(
+                Event(
+                    title=f"{subject} (blok {group})",
+                    start=datetime(
+                        day.year,
+                        day.month,
+                        day.day,
+                        AFTERNOON_START_HOUR,
+                        AFTERNOON_START_MINUTE,
+                        tzinfo=WARSAW_TZ,
+                    ),
+                    end=datetime(
+                        day.year,
+                        day.month,
+                        day.day,
+                        AFTERNOON_END_HOUR,
+                        AFTERNOON_END_MINUTE,
+                        tzinfo=WARSAW_TZ,
+                    ),
+                    source_ref=SourceRef(
+                        url=source.url,
+                        page=grid.page,
+                        table=grid.table,
+                        row=row_number,
+                    ),
+                    group=group,
+                    year=source.year,
+                    subject=subject,
+                    description=(
+                        f"tydzień {grid.start_week}-{grid.end_week}; "
+                        f"{weekday}; {source.key}"
+                    ),
+                    location="",
+                )
+            )
+    return events
+
+
+def _dates_for_weekday(dates: list[date], iso_day: int) -> list[date]:
+    """Teaching dates falling on one ISO weekday; holidays leave none."""
+    return [day for day in dates if day.isoweekday() == iso_day]
+
+
+def _weekday_iso(label: str, grid: AfternoonGrid) -> int:
+    """ISO weekday for a Polish column label, loud on unknown labels."""
+    folded = "".join(
+        char
+        for char in unicodedata.normalize("NFKD", label.strip().casefold())
+        if not unicodedata.combining(char)
+    )
+    try:
+        return WEEKDAY_ISO[folded]
+    except KeyError:
+        raise ValueError(
+            f"page {grid.page} table {grid.table}: unrecognized weekday label {label!r}"
+        ) from None
 
 
 def _grid_events(

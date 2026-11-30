@@ -1,7 +1,8 @@
-"""PDF-table extractor for the year-matrix teaching-week header row."""
+"""PDF-table extractor for year-matrix headers and afternoon session grids."""
 
 from __future__ import annotations
 
+import itertools
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -9,6 +10,8 @@ from dataclasses import dataclass
 import pymupdf
 
 _GAP_RANGE = re.compile(r"^\d+\s*[–—-]\s*\d+$")
+_WEEK_RANGE = re.compile(r"^(\d+)[–—-](\d+)$")
+_AFTERNOON_HEADER = ("gr.", "wt", "sr", "czw", "pt")
 
 
 @dataclass(frozen=True)
@@ -19,6 +22,133 @@ class WeekGrid:
     table: int
     columns: tuple[int | None, ...]
     rows: tuple[tuple[str | None, ...], ...]
+
+
+@dataclass(frozen=True)
+class AfternoonGrid:
+    """One popołudnie grid: caption week range plus group rows by weekday."""
+
+    page: int
+    table: int
+    start_week: int
+    end_week: int
+    weekdays: tuple[str, str, str, str]
+    rows: tuple[tuple[str | None, ...], ...]
+
+
+def matrix_afternoon_grids(pdf_bytes: bytes) -> list[AfternoonGrid]:
+    """Afternoon session grids with their tydzień X–Y caption ranges.
+
+    Recognizes Gr. + weekday header rows in any five-cell slice and pairs each
+    grid with the caption overlapping it most from above; this also finds grid
+    4 embedded in the merged table 0, while its hours table is left out by
+    the empty-row stop.
+    """
+    document = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    grids: list[AfternoonGrid] = []
+    for page_number in range(len(document)):
+        page = document[page_number]
+        captions = _week_captions(page.get_text("words"))
+        tables = sorted(page.find_tables(), key=lambda table: table.bbox[0])
+        for table_number, table in enumerate(tables):
+            text = table.extract()
+            rows = table.rows
+            for row_index, row in enumerate(text):
+                for offset in range(len(row) - 4):
+                    weekdays = _afternoon_header(row[offset : offset + 5])
+                    if weekdays is None or row_index >= len(rows):
+                        continue
+                    boxes = rows[row_index].cells
+                    if len(boxes) < offset + 5 or any(
+                        box is None for box in boxes[offset : offset + 5]
+                    ):
+                        continue
+                    top = rows[row_index].bbox[1]
+                    span = (boxes[offset][0], boxes[offset + 4][2], top)
+                    start, end = _caption_range(
+                        captions, span, page_number, table_number
+                    )
+                    grids.append(
+                        AfternoonGrid(
+                            page=page_number,
+                            table=table_number,
+                            start_week=start,
+                            end_week=end,
+                            weekdays=weekdays,
+                            rows=_sliced_data_rows(text[row_index + 1 :], offset),
+                        )
+                    )
+    return grids
+
+
+def _afternoon_header(
+    cells: list[str | None],
+) -> tuple[str, str, str, str] | None:
+    """The four weekday labels when five cells form a Gr. + weekday header."""
+    if tuple(_ascii_fold((cell or "").strip()) for cell in cells) != _AFTERNOON_HEADER:
+        return None
+    first, second, third, fourth = ((cell or "").strip() for cell in cells[1:])
+    return first, second, third, fourth
+
+
+def _sliced_data_rows(
+    text_rows: list[list[str | None]], offset: int
+) -> tuple[tuple[str | None, ...], ...]:
+    """Five-cell slices below a header, stopping at the first empty row."""
+    data: list[tuple[str | None, ...]] = []
+    for row in text_rows:
+        if len(row) < offset + 5:
+            break
+        cells = tuple(row[offset : offset + 5])
+        if all(cell is None or not str(cell).strip() for cell in cells):
+            break
+        data.append(cells)
+    return tuple(data)
+
+
+def _week_captions(words: list[tuple]) -> list[tuple[float, float, float, int, int]]:
+    """Tydzień X–Y captions as (x0, x1, bottom-y, start week, end week)."""
+    captions: list[tuple[float, float, float, int, int]] = []
+    for (x0, y0, _, _, first, *_), (
+        nx0,
+        ny0,
+        nx1,
+        ny1,
+        second,
+        *_,
+    ) in itertools.pairwise(words):
+        if _ascii_fold(first) != "tydzien" or abs(ny0 - y0) > 2:
+            continue
+        match = _WEEK_RANGE.match(second.strip())
+        if match is None:
+            continue
+        captions.append((x0, nx1, ny1, int(match.group(1)), int(match.group(2))))
+    return captions
+
+
+def _caption_range(
+    captions: list[tuple[float, float, float, int, int]],
+    span: tuple[float, float, float],
+    page: int,
+    table: int,
+) -> tuple[int, int]:
+    """The caption overlapping a grid most from above; grids need captions."""
+    grid_x0, grid_x1, grid_top = span
+    best: tuple[tuple[float, float], tuple[int, int]] | None = None
+    for caption_x0, caption_x1, caption_bottom, start, end in captions:
+        if caption_bottom > grid_top + 2:
+            continue
+        overlap = min(caption_x1, grid_x1) - max(caption_x0, grid_x0)
+        if overlap <= 0:
+            continue
+        key = (overlap, -(grid_top - caption_bottom))
+        if best is None or key > best[0]:
+            best = (key, (start, end))
+    if best is None:
+        raise ValueError(
+            f"page {page} table {table}: afternoon grid has no tydzień caption"
+        )
+    return best[1]
 
 
 @dataclass(frozen=True)
