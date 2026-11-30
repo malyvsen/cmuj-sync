@@ -17,7 +17,13 @@ KINDS: tuple[str, ...] = get_args(SourceKind)
 
 @dataclass(frozen=True)
 class Source:
-    """One pinned download: logical key, URL, and authoritative group set."""
+    """One pinned download: identity, coverage, and per-format parse overrides.
+
+    Identity is key/url/kind/academic_year; coverage is the group set plus the
+    study year the file belongs to. The remaining fields are parse overrides
+    that default to the parsers' built-in values, so sources without them
+    parse exactly as before.
+    """
 
     key: str
     url: str
@@ -98,28 +104,15 @@ def _parse_entry(entry: Any) -> Source:
         raise ValueError(f"source {key!r} has unknown kind: {kind!r}")
     if not url.startswith(("http://", "https://")):
         raise ValueError(f"source {key!r} has non-HTTP(S) url: {url!r}")
-    raw_groups = entry.get("groups", [])
-    if not isinstance(raw_groups, list) or any(
-        not isinstance(item, str) or not item.strip() for item in raw_groups
-    ):
-        raise ValueError(f"source {key!r} has invalid groups: {raw_groups!r}")
-    groups = tuple(raw_groups)
+    groups = _str_list(entry, key, "groups")
     if kind == "neurology-rozpis" and not groups:
         raise ValueError(f"source {key!r} must record its authoritative group set")
-    note = entry.get("note", "")
-    if not isinstance(note, str):
-        raise TypeError(f"source {key!r} has invalid note: {note!r}")
-    year = entry.get("year", "")
-    if not isinstance(year, str):
-        raise TypeError(f"source {key!r} has invalid year: {year!r}")
+    note = _optional_str(entry, key, "note")
+    year = _optional_str(entry, key, "year")
     if kind in ("neurology-rozpis", "rotation-matrix") and not year:
         raise ValueError(f"source {key!r} must record its study year")
-    subject = entry.get("subject", "")
-    if not isinstance(subject, str):
-        raise TypeError(f"source {key!r} has invalid subject: {subject!r}")
-    current = entry.get("current", False)
-    if not isinstance(current, bool):
-        raise TypeError(f"source {key!r} has invalid current: {current!r}")
+    subject = _optional_str(entry, key, "subject")
+    current = _optional_bool(entry, key, "current", False)
     raw_codes = entry.get("subject_codes", {})
     if not isinstance(raw_codes, dict) or any(
         not isinstance(code, str)
@@ -129,29 +122,17 @@ def _parse_entry(entry: Any) -> Source:
         for code, name in raw_codes.items()
     ):
         raise ValueError(f"source {key!r} has invalid subject_codes: {raw_codes!r}")
-    raw_labels = entry.get("session_labels", [])
-    if not isinstance(raw_labels, list) or any(
-        not isinstance(item, str) or not item.strip() for item in raw_labels
-    ):
-        raise ValueError(f"source {key!r} has invalid session_labels: {raw_labels!r}")
-    teaching_system = entry.get("teaching_system", "")
-    if not isinstance(teaching_system, str):
-        raise TypeError(
-            f"source {key!r} has invalid teaching_system: {teaching_system!r}"
-        )
+    session_labels = _str_list(entry, key, "session_labels")
+    teaching_system = _optional_str(entry, key, "teaching_system")
     if teaching_system and teaching_system not in ("five_day", "four_day"):
         raise ValueError(
             f"source {key!r} has unknown teaching system: {teaching_system!r}"
         )
-    fanout = entry.get("lecture_fanout_all_groups", True)
-    if not isinstance(fanout, bool):
-        raise TypeError(
-            f"source {key!r} has invalid lecture_fanout_all_groups: {fanout!r}"
-        )
-    for hours_field in ("block_hours", "afternoon_hours", "lecture_hours"):
-        hours = entry.get(hours_field, "")
-        if not isinstance(hours, str):
-            raise TypeError(f"source {key!r} has invalid {hours_field}: {hours!r}")
+    fanout = _optional_bool(entry, key, "lecture_fanout_all_groups", True)
+    hours = {
+        field: _optional_str(entry, key, field)
+        for field in ("block_hours", "afternoon_hours", "lecture_hours")
+    }
     return Source(
         key=key,
         url=url,
@@ -163,13 +144,39 @@ def _parse_entry(entry: Any) -> Source:
         subject=subject,
         current=current,
         subject_codes=dict(raw_codes),
-        session_labels=tuple(raw_labels),
+        session_labels=session_labels,
         teaching_system=teaching_system,
         lecture_fanout_all_groups=fanout,
-        block_hours=entry.get("block_hours", ""),
-        afternoon_hours=entry.get("afternoon_hours", ""),
-        lecture_hours=entry.get("lecture_hours", ""),
+        block_hours=hours["block_hours"],
+        afternoon_hours=hours["afternoon_hours"],
+        lecture_hours=hours["lecture_hours"],
     )
+
+
+def _optional_str(entry: dict[Any, Any], key: str, field: str) -> str:
+    """A string registry field defaulting to empty; loud on any other type."""
+    value = entry.get(field, "")
+    if not isinstance(value, str):
+        raise TypeError(f"source {key!r} has invalid {field}: {value!r}")
+    return value
+
+
+def _optional_bool(entry: dict[Any, Any], key: str, field: str, default: bool) -> bool:
+    """A boolean registry field defaulting as given; loud on any other type."""
+    value = entry.get(field, default)
+    if not isinstance(value, bool):
+        raise TypeError(f"source {key!r} has invalid {field}: {value!r}")
+    return value
+
+
+def _str_list(entry: dict[Any, Any], key: str, field: str) -> tuple[str, ...]:
+    """A list-of-non-empty-strings registry field, defaulting to empty."""
+    raw = entry.get(field, [])
+    if not isinstance(raw, list) or any(
+        not isinstance(item, str) or not item.strip() for item in raw
+    ):
+        raise ValueError(f"source {key!r} has invalid {field}: {raw!r}")
+    return tuple(raw)
 
 
 def _required_str(entry: dict[Any, Any], field: str) -> str:

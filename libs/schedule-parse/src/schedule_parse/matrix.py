@@ -5,7 +5,6 @@ from __future__ import annotations
 import difflib
 import logging
 import re
-import unicodedata
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import cast
@@ -19,11 +18,13 @@ from calendar_types import (
 )
 from cmuj_sources import Source
 from teaching_calendar import (
+    WEEKDAY_ISO,
     AfternoonGrid,
     Fill,
     UnknownWeekError,
     WeekGrid,
     Word,
+    ascii_fold,
     load_default_calendar,
     matrix_afternoon_grids,
     matrix_week_grids,
@@ -31,30 +32,19 @@ from teaching_calendar import (
     week_dates,
 )
 
-from .matrix_colors import color_assignments
+from .matrix_colors import GROUP_PATTERN, color_assignments
 
 logger = logging.getLogger(__name__)
 
-# Built-in defaults for the current IV-rok matrix. Per-source registry fields
-# (subject_codes, session_labels, teaching_system, *_hours,
-# lecture_fanout_all_groups) extend or override these, so sources without them
-# parse exactly as before.
+# Fallback defaults used when the registry sets no override; they match the
+# current matrix file. Per-source registry fields (subject_codes,
+# session_labels, teaching_system, *_hours, lecture_fanout_all_groups) extend
+# or override these, so sources without them parse exactly as before.
 DEFAULT_SYSTEM: TeachingSystem = "five_day"
 
 DEFAULT_BLOCK_HOURS = (8, 0, 13, 30)
 DEFAULT_AFTERNOON_HOURS = (14, 30, 16, 45)
 DEFAULT_LECTURE_HOURS = (14, 30, 16, 0)
-
-WEEKDAY_ISO = {
-    "pn": 1,
-    "wt": 2,
-    "sr": 3,
-    "czw": 4,
-    "pt": 5,
-    "sob": 6,
-    "nd": 7,
-    "niedz": 7,
-}
 
 SUBJECT_CODES = {
     "Neu": "Neurologia",
@@ -67,7 +57,6 @@ SUBJECT_CODES = {
     "STOM": "Stomatologia",
 }
 
-GROUP_PATTERN = re.compile(r"^\d+$")
 MULTIPLIER_PATTERN = re.compile(r"^(\d+)x(.+)$")
 HOURS_PATTERN = re.compile(r"^(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})$")
 
@@ -156,7 +145,7 @@ class _TeachingColumn:
 
 
 def parse_year_matrix(data: bytes, source: Source) -> list[Event]:
-    """Parse an IV-rok style rotation matrix into per-date block placeholders."""
+    """Parse one rotation matrix into per-date block placeholders."""
     config = _resolve_config(source)
     calendar = load_default_calendar(source.academic_year)
     grids = matrix_week_grids(data)
@@ -397,16 +386,7 @@ def _weekday_iso(label: str, grid: AfternoonGrid | WeekGrid) -> int:
 
 def _weekday_iso_or_none(label: str) -> int | None:
     """ISO weekday for a Polish row label; None when it names no weekday."""
-    return WEEKDAY_ISO.get(_fold_weekday(label))
-
-
-def _fold_weekday(label: str) -> str:
-    """Lowercase ASCII folding for Polish weekday labels."""
-    return "".join(
-        char
-        for char in unicodedata.normalize("NFKD", label.strip().casefold())
-        if not unicodedata.combining(char)
-    )
+    return WEEKDAY_ISO.get(ascii_fold(label))
 
 
 def _grid_text_events(

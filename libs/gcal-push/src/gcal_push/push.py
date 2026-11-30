@@ -29,11 +29,13 @@ class PushSummary:
 
 
 def matches_group(event_group: str, wanted_group: str) -> bool:
-    """Match a dean's group or one of its subgroups (8 matches 8A).
+    """Whether an event tagged `event_group` belongs to a `wanted_group` query.
 
-    A bare dean number (e.g. ``8``) covers its lettered subgroups (``8A``);
-    anything else only matches itself. The letter-boundary check keeps dean
-    ``1`` from matching ``11A`` and ``8`` from matching ``81``.
+    A bare dean number covers its own lettered subgroups (stored ``8`` serves
+    a request for ``8A``); anything else matches only itself. The request
+    direction matters: requesting ``8`` never matches a stored ``8A`` event.
+    The letter-boundary check keeps dean ``1`` from matching ``11A`` and
+    ``8`` from matching ``81``.
     """
     if event_group == wanted_group:
         return True

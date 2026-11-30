@@ -74,7 +74,7 @@ def week_dates(
 
 def _parse(data: Any) -> tuple[str, dict[tuple[TeachingSystem, int], list[date]]]:
     if not isinstance(data, dict) or not isinstance(data.get("weeks"), list):
-        raise TypeError("excerpt must be a mapping with a 'weeks' list")
+        raise TypeError("weeks file must be a mapping with a 'weeks' list")
     academic_year = _check_academic_year(data.get("academic_year"))
     calendar: dict[tuple[TeachingSystem, int], list[date]] = {}
     for entry in data["weeks"]:

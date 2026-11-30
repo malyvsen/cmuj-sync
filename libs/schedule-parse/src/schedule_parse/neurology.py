@@ -102,7 +102,7 @@ def _build_header(
     source: Source,
     start_year: int,
 ) -> _Header:
-    if not isinstance(place_column, int) or place_column < 4:
+    if place_column < 4:
         raise ValueError(
             f"source {source.key!r} sheet {sheet!r} row {row}: "
             "need date, time, and type columns before 'miejsce'"

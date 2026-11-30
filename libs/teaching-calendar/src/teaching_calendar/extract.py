@@ -16,9 +16,22 @@ _RANGE = re.compile(r"^(\d+)\s*[–—-]\s*(\d+)$")
 # misreading tables. Do not auto-tune them: re-measure against the new file
 # (see the fixture builders in tests/test_extract.py).
 # A Gr. cell starts an afternoon header; matrix.py re-checks each weekday label
-# against its own teaching-weekday map and fails loudly when unknown.
+# against WEEKDAY_ISO and fails loudly when unknown.
 _GR_LABEL = "gr."
-_WEEKDAY_FOLDS = frozenset({"pn", "wt", "sr", "czw", "pt", "sob", "nd", "niedz"})
+
+# Polish weekday labels (ASCII-folded) to ISO weekday numbers. Single source of
+# truth for both header detection here and weekday-to-date mapping in the
+# matrix parser; the two must agree or columns silently misalign.
+WEEKDAY_ISO = {
+    "pn": 1,
+    "wt": 2,
+    "sr": 3,
+    "czw": 4,
+    "pt": 5,
+    "sob": 6,
+    "nd": 7,
+    "niedz": 7,
+}
 
 # Afternoon grids are Gr. plus one to five weekday columns; wider headers read
 # only their first five weekdays, so a future Saturday column would go silent.
@@ -79,7 +92,7 @@ class Fill:
 
 
 def matrix_week_grids(pdf_bytes: bytes) -> list[WeekGrid]:
-    """Split an IV-rok style matrix into week grids with column alignment.
+    """Split a rotation matrix into week grids with column alignment.
 
     Each grid maps its table's columns to teaching weeks (None for the label
     and gap columns like '16-17'); rows holds every non-header row for the
@@ -105,7 +118,7 @@ def matrix_week_grids(pdf_bytes: bytes) -> list[WeekGrid]:
 
 
 def extract_matrix_weeks(pdf_bytes: bytes) -> list[int]:
-    """Read ordered candidate week numbers from an IV-rok style matrix header.
+    """Read ordered candidate week numbers from a rotation-matrix header.
 
     Header ints are candidates, not confirmed teaching weeks: blanks and
     '16-17'-style ranges become None, while bare '18'/'19' stay ints for the
@@ -125,7 +138,7 @@ def extract_matrix_weeks(pdf_bytes: bytes) -> list[int]:
 def matrix_afternoon_grids(pdf_bytes: bytes) -> list[AfternoonGrid]:
     """Afternoon session grids with their tydzień X–Y caption ranges.
 
-    Recognizes Gr. + weekday header rows of any width and pairs each
+    Recognizes Gr. + weekday header rows of one to five weekday columns and pairs each
     grid with the caption overlapping it most from above; this also finds grid
     4 embedded in the merged table 0, while its hours table is left out by
     the empty-row stop.
@@ -265,7 +278,7 @@ def _header_columns(row: list[str | None]) -> tuple[int | None, ...]:
 def _is_labeled_header(row: list[str | None]) -> bool:
     # Match the 'tydzień' stem: files with broken font encodings surface the
     # ń as a placeholder like 'Tydzie?' instead of 'Tydzień'.
-    return bool(row) and "tydzie" in _ascii_fold(row[0] or "")
+    return bool(row) and "tydzie" in ascii_fold(row[0] or "")
 
 
 def _is_continuation_header(row: list[str | None]) -> bool:
@@ -285,11 +298,11 @@ def _parse_week(text: str, row: list[str | None]) -> int:
 
 def _afternoon_header(row: list[str | None], offset: int) -> tuple[str, ...] | None:
     """Weekday labels after a Gr. cell; None when this offset starts no grid."""
-    if _ascii_fold((row[offset] or "").strip()) != _GR_LABEL:
+    if ascii_fold((row[offset] or "").strip()) != _GR_LABEL:
         return None
     weekdays: list[str] = []
     for cell in row[offset + 1 : offset + 1 + _MAX_AFTERNOON_WEEKDAYS]:
-        if _ascii_fold((cell or "").strip()) not in _WEEKDAY_FOLDS:
+        if ascii_fold((cell or "").strip()) not in WEEKDAY_ISO:
             break
         weekdays.append((cell or "").strip())
     if not weekdays:
@@ -323,7 +336,7 @@ def _week_captions(words: list[tuple]) -> list[tuple[float, float, float, int, i
         second,
         *_,
     ) in itertools.pairwise(words):
-        if _ascii_fold(first) != "tydzien" or abs(ny0 - y0) > _Y_TOLERANCE:
+        if ascii_fold(first) != "tydzien" or abs(ny0 - y0) > _Y_TOLERANCE:
             continue
         match = _RANGE.match(second.strip())
         if match is None:
@@ -362,7 +375,8 @@ def _caption_range(
     return best[1]
 
 
-def _ascii_fold(text: str) -> str:
+def ascii_fold(text: str) -> str:
+    """Lowercase ASCII folding for Polish labels (diacritics stripped)."""
     return "".join(
         char
         for char in unicodedata.normalize("NFKD", text.casefold())

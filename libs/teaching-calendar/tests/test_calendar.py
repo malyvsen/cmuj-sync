@@ -58,7 +58,7 @@ def test_unknown_system_raises(calendar):
     assert exc_info.value.week == 1
 
 
-def test_loader_rejects_bad_excerpts(tmp_path):
+def test_loader_rejects_bad_weeks(tmp_path):
     base = (
         "academic_year: '2026/2027'\n"
         "weeks:\n"

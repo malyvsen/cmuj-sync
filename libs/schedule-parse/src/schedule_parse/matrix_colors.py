@@ -13,7 +13,7 @@ from teaching_calendar import Fill, WeekGrid, Word
 
 logger = logging.getLogger(__name__)
 
-_GROUP_PATTERN = re.compile(r"^\d+$")
+GROUP_PATTERN = re.compile(r"^\d+$")
 
 # Geometry tunables in PDF points unless noted. They mirror the current matrix
 # PDF's layout; a restyled file trips the loud errors below instead of silently
@@ -87,7 +87,7 @@ def color_assignments(
     row_centers = dict(_group_row_centers(words))
     if not row_centers:
         if any(
-            row and row[0] and _GROUP_PATTERN.match(str(row[0]).strip())
+            row and row[0] and GROUP_PATTERN.match(str(row[0]).strip())
             for row in grid.rows
         ):
             raise ValueError(
@@ -102,7 +102,7 @@ def color_assignments(
     found: list[ColorAssignment] = []
     for row_number, row in enumerate(grid.rows):
         label = str(row[0]).strip() if row and row[0] else ""
-        if not _GROUP_PATTERN.match(label):
+        if not GROUP_PATTERN.match(label):
             continue
         if label not in row_centers:
             raise ValueError(
