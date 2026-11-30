@@ -46,6 +46,11 @@ AFTERNOON_START_MINUTE = 30
 AFTERNOON_END_HOUR = 16
 AFTERNOON_END_MINUTE = 45
 
+LECTURE_START_HOUR = 14
+LECTURE_START_MINUTE = 30
+LECTURE_END_HOUR = 16
+LECTURE_END_MINUTE = 0
+
 WEEKDAY_ISO = {
     "pn": 1,
     "wt": 2,
@@ -324,13 +329,9 @@ def _dates_for_weekday(dates: list[date], iso_day: int) -> list[date]:
     return [day for day in dates if day.isoweekday() == iso_day]
 
 
-def _weekday_iso(label: str, grid: AfternoonGrid) -> int:
+def _weekday_iso(label: str, grid: AfternoonGrid | WeekGrid) -> int:
     """ISO weekday for a Polish column label, loud on unknown labels."""
-    folded = "".join(
-        char
-        for char in unicodedata.normalize("NFKD", label.strip().casefold())
-        if not unicodedata.combining(char)
-    )
+    folded = _fold_weekday(label)
     try:
         return WEEKDAY_ISO[folded]
     except KeyError:
@@ -339,25 +340,127 @@ def _weekday_iso(label: str, grid: AfternoonGrid) -> int:
         ) from None
 
 
+def _fold_weekday(label: str) -> str:
+    """Lowercase ASCII folding for Polish weekday labels."""
+    return "".join(
+        char
+        for char in unicodedata.normalize("NFKD", label.strip().casefold())
+        if not unicodedata.combining(char)
+    )
+
+
 def _grid_events(
     grid: WeekGrid,
     source: Source,
     teaching: dict[int, _TeachingColumn],
 ) -> list[Event]:
     events: list[Event] = []
+    groups = sorted(
+        {str(row[0]).strip() for row in grid.rows if row and _is_group_label(row[0])}
+    )
     for row_number, row in enumerate(grid.rows):
         raw_label = row[0] if row else None
-        if not _is_group_label(raw_label):
-            label = str(raw_label).strip() if raw_label else ""
-            if _row_has_teaching_codes(row, teaching):
-                logger.warning(
-                    "skipping non-group row %r with teaching-week codes", label
-                )
-            else:
-                logger.debug("skipping non-group row %r", label)
+        if _is_group_label(raw_label):
+            group = str(raw_label).strip()
+            events.extend(
+                _events_for_row(grid, source, row, row_number, group, teaching)
+            )
             continue
-        group = str(raw_label).strip()
-        events.extend(_events_for_row(grid, source, row, row_number, group, teaching))
+        label = str(raw_label).strip() if raw_label else ""
+        iso_day = WEEKDAY_ISO.get(_fold_weekday(label))
+        if iso_day is not None:
+            events.extend(
+                _lecture_events(
+                    grid, source, row, row_number, label, iso_day, teaching, groups
+                )
+            )
+            continue
+        if _row_has_teaching_codes(row, teaching):
+            logger.warning("skipping non-group row %r with teaching-week codes", label)
+        else:
+            logger.debug("skipping non-group row %r", label)
+    return events
+
+
+def _lecture_events(
+    grid: WeekGrid,
+    source: Source,
+    row: tuple[str | None, ...],
+    row_number: int,
+    weekday: str,
+    iso_day: int,
+    teaching: dict[int, _TeachingColumn],
+    groups: list[str],
+) -> list[Event]:
+    """Year-wide e-learning lectures fanned out to one event per file group."""
+    events: list[Event] = []
+    for column, resolved in teaching.items():
+        if column >= len(row):
+            continue
+        cell = row[column]
+        if cell is None or not str(cell).strip():
+            continue
+        for token in str(cell).strip().split():
+            subject = _resolve_code(token)
+            if subject is None:
+                logger.error(
+                    "unrecognized subject abbreviation: %r "
+                    "(page %s table %s row %s col %s)",
+                    token,
+                    grid.page,
+                    grid.table,
+                    row_number,
+                    column,
+                )
+                raise ValueError(f"unrecognized subject abbreviation: {token!r}")
+            matching = _dates_for_weekday(resolved.dates, iso_day)
+            if not matching:
+                logger.warning(
+                    "skipping %s lecture with no date in teaching week %s "
+                    "(page %s table %s)",
+                    weekday,
+                    resolved.week,
+                    grid.page,
+                    grid.table,
+                )
+                continue
+            for group in groups:
+                for day in matching:
+                    events.append(
+                        Event(
+                            title=f"{subject} (blok {group})",
+                            start=datetime(
+                                day.year,
+                                day.month,
+                                day.day,
+                                LECTURE_START_HOUR,
+                                LECTURE_START_MINUTE,
+                                tzinfo=WARSAW_TZ,
+                            ),
+                            end=datetime(
+                                day.year,
+                                day.month,
+                                day.day,
+                                LECTURE_END_HOUR,
+                                LECTURE_END_MINUTE,
+                                tzinfo=WARSAW_TZ,
+                            ),
+                            source_ref=SourceRef(
+                                url=source.url,
+                                page=grid.page,
+                                table=grid.table,
+                                row=row_number,
+                            ),
+                            group=group,
+                            year=source.year,
+                            subject=subject,
+                            description=(
+                                f"Tydzień dydaktyczny {resolved.week}; "
+                                f"kod {token}; {source.key}"
+                            ),
+                            location="",
+                        )
+                    )
     return events
 
 

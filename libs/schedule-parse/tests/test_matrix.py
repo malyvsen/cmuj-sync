@@ -47,7 +47,7 @@ def matrix_bytes():
             ["9", "", "MP", "", ""],
             ["10", "2xPM", "", "", ""],
             ["Legenda", "", "", "", ""],
-            ["Pn", "Neu", "", "", ""],
+            ["Uwagi", "Neu", "", "", ""],
         ]
     )
 
@@ -108,7 +108,7 @@ def test_session_gap_and_legend_rows_emit_nothing(source, matrix_bytes):
 def test_non_group_row_with_codes_warns(source, matrix_bytes, caplog):
     with caplog.at_level("WARNING"):
         parse_year_matrix(matrix_bytes, source)
-    assert "Pn" in caplog.text
+    assert "Uwagi" in caplog.text
 
 
 def test_elective_label_under_teaching_week_emits_nothing(source):
@@ -453,3 +453,60 @@ def test_afternoon_hours_rows_ignored(source):
     events = parse_year_matrix(data, source)
     assert len(events) == 2
     assert {event.group for event in events} == {"8"}
+
+
+def test_monday_lectures_fan_out_to_all_groups(source):
+    data = matrix_pdf(
+        [
+            ["Grupa \\ Tydzień", "1", "2"],
+            ["8", "Neu", ""],
+            ["9", "", "MP"],
+            ["Tydzień dydakt.", "1", "2"],
+            ["Pn", "EBM", ""],
+        ]
+    )
+    events = parse_year_matrix(data, source)
+    morning = [event for event in events if event.start.hour == 8]
+    lectures = [event for event in events if event.start.hour == 14]
+    assert len(morning) == 10
+    assert len(lectures) == 2
+    assert {event.group for event in lectures} == {"8", "9"}
+    first = next(event for event in lectures if event.group == "8")
+    assert first.start == datetime(2026, 10, 5, 14, 30, tzinfo=WARSAW_TZ)
+    assert first.end == datetime(2026, 10, 5, 16, 0, tzinfo=WARSAW_TZ)
+    assert first.subject == "Evidence-based medicine"
+    assert first.title == "Evidence-based medicine (blok 8)"
+    assert "kod EBM" in first.description
+    assert first.source_ref.page == 0
+    assert first.source_ref.row == 2
+
+
+def test_monday_less_week_warn_skips(source, caplog):
+    data = matrix_pdf(
+        [
+            ["Grupa \\ Tydzień", "15", "1"],
+            ["8", "", "Neu"],
+            ["Tydzień dydakt.", "15", "1"],
+            ["Pn", "EBM", "2xPM"],
+        ]
+    )
+    with caplog.at_level("WARNING"):
+        events = parse_year_matrix(data, source)
+    lectures = [event for event in events if event.start.hour == 14]
+    assert len(lectures) == 1
+    assert lectures[0].subject == "Prawo i deontologia lekarska"
+    assert "kod 2xPM" in lectures[0].description
+    assert "week 15" in caplog.text
+
+
+def test_lecture_unknown_code_raises(source):
+    data = matrix_pdf(
+        [
+            ["Grupa \\ Tydzień", "1"],
+            ["8", "Neu"],
+            ["Tydzień dydakt.", "1"],
+            ["Pn", "XYZ"],
+        ]
+    )
+    with pytest.raises(ValueError, match="unrecognized subject abbreviation"):
+        parse_year_matrix(data, source)
