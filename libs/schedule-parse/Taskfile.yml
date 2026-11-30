@@ -1,0 +1,10 @@
+version: "3"
+
+includes:
+  python:
+    taskfile: ../../taskfiles/python.yml
+
+tasks:
+  check:
+    desc: Run all checks
+    deps: [python:check]

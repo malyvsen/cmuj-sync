@@ -2,6 +2,22 @@ version = 1
 revision = 5
 requires-python = ">=3.15"
 
+[manifest]
+members = [
+    "calendar-types",
+    "cmuj-sources",
+    "cmuj-sync",
+    "cmuj-sync-cli",
+    "gcal-push",
+    "schedule-parse",
+    "teaching-calendar",
+]
+
+[[package]]
+name = "calendar-types"
+version = "0.1.0"
+source = { editable = "libs/calendar-types" }
+
 [[package]]
 name = "click"
 version = "8.5.1"
@@ -10,6 +26,11 @@ sdist = { url = "https://files.pythonhosted.org/packages/45/37/edbf1b0707709013c
 wheels = [
     { url = "https://files.pythonhosted.org/packages/31/7d/164b7ffc8624fe9efb4221bf9af485d5c1e41b9ae118045d2b6dc5457d8b/click-8.5.1-py3-none-any.whl", hash = "sha256:8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37", size = 126163, upload-time = "2026-11-06T17:36:59.287Z" },
 ]
+
+[[package]]
+name = "cmuj-sources"
+version = "0.1.0"
+source = { editable = "libs/cmuj-sources" }
 
 [[package]]
 name = "cmuj-sync"
@@ -33,6 +54,11 @@ dev = [
     { name = "ruff", specifier = ">=0.17.6" },
     { name = "ty", specifier = ">=0.0.114" },
 ]
+
+[[package]]
+name = "cmuj-sync-cli"
+version = "0.1.0"
+source = { editable = "apps/cmuj-sync" }
 
 [[package]]
 name = "colorama"
@@ -64,6 +90,11 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/7a/6a/3f82f7a06217778282bc4456af1b4ffb3bc4b2c8e7891d00e8323f9ad0b8/deptry-0.25.1-cp310-abi3-win_amd64.whl", hash = "sha256:b59a560cb7dffb21832a98bb80d33d614cfb5630ea36ce21833eabf4eae3df99", size = 1718489, upload-time = "2026-03-18T23:22:28.589Z" },
     { url = "https://files.pythonhosted.org/packages/c7/7f/cd6b3ac8cf95f2f1c5c7a74ff6452e9098af89a9b56607381f677880641e/deptry-0.25.1-cp310-abi3-win_arm64.whl", hash = "sha256:6efffd8116fb9d2c45a251382ce4ce1c38dbb17179f581ec9231ed5390f7fc12", size = 1647020, upload-time = "2026-03-18T23:22:23.311Z" },
 ]
+
+[[package]]
+name = "gcal-push"
+version = "0.1.0"
+source = { editable = "libs/gcal-push" }
 
 [[package]]
 name = "iniconfig"
@@ -153,6 +184,16 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/4b/9d/18ba9730addfc7554c70d6f171fb8dc2c08e774d9fb2b98e7946ef845c59/ruff-0.17.6-py3-none-win_amd64.whl", hash = "sha256:9cd2fd9923e9806b8b6b67a3469e2258e84bd4d21e45d5a1a690afdfb9c8e57d", size = 10365847, upload-time = "2026-11-19T15:56:23.582Z" },
     { url = "https://files.pythonhosted.org/packages/70/8a/59c33e2a64a4f9672f7f842a0dc522915cfbbaffd13d37d0cec57d1c5c5d/ruff-0.17.6-py3-none-win_arm64.whl", hash = "sha256:d8b14e1473dc86ab9069cf7a2ba5041dc012f59110201844ed04cfddf07055a0", size = 9926224, upload-time = "2026-11-19T15:56:25.269Z" },
 ]
+
+[[package]]
+name = "schedule-parse"
+version = "0.1.0"
+source = { editable = "libs/schedule-parse" }
+
+[[package]]
+name = "teaching-calendar"
+version = "0.1.0"
+source = { editable = "libs/teaching-calendar" }
 
 [[package]]
 name = "ty"
