@@ -26,6 +26,7 @@ class Source:
     groups: tuple[str, ...] = ()
     note: str = ""
     year: str = ""
+    subject: str = ""
 
 
 def list_sources(registry_path: Path | None = None) -> list[Source]:
@@ -94,6 +95,9 @@ def _parse_entry(entry: Any) -> Source:
         raise TypeError(f"source {key!r} has invalid year: {year!r}")
     if kind in ("neurology-rozpis", "rotation-matrix") and not year:
         raise ValueError(f"source {key!r} must record its study year")
+    subject = entry.get("subject", "")
+    if not isinstance(subject, str):
+        raise TypeError(f"source {key!r} has invalid subject: {subject!r}")
     return Source(
         key=key,
         url=url,
@@ -102,6 +106,7 @@ def _parse_entry(entry: Any) -> Source:
         groups=groups,
         note=note,
         year=year,
+        subject=subject,
     )
 
 

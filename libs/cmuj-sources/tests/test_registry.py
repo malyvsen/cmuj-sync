@@ -18,7 +18,9 @@ def test_default_registry_pins_expected_sources():
     assert "neurologia.wl.uj.edu.pl" in neurology.url
     assert neurology.groups == ("8A", "8B", "8C", "11A", "11B", "11C")
     assert neurology.year == "IV"
+    assert neurology.subject == "Neurologia"
     assert by_key["year-IV-2026-2027"].year == "IV"
+    assert by_key["year-IV-2026-2027"].subject == ""
 
 
 def test_all_urls_are_https():

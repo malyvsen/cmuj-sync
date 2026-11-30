@@ -20,6 +20,7 @@ sources:
     kind: neurology-rozpis
     academic_year: "2026/2027"
     year: "IV"
+    subject: Neurologia
     groups:
       - 8A
       - 8B

@@ -206,6 +206,48 @@ def test_group_mismatch_fails_fast(source):
         parse_neurology_rozpis(data, source)
 
 
+def test_shifted_header_and_custom_subject(source):
+    other = Source(
+        key="test-other",
+        url="https://example.test/inny-rozpis.xlsx",
+        kind="neurology-rozpis",
+        academic_year="2026/2027",
+        groups=GROUPS,
+        year="IV",
+        subject="Kardiologia",
+    )
+    header = [
+        2026,
+        None,
+        None,
+        "  MIEJSCE ",
+        *[group.lower() for group in GROUPS],
+        "Temat",
+    ]
+    data = workbook_bytes(
+        [[None] * 11] * 12
+        + [
+            header,
+            [
+                "02.10 (pt)",
+                "8.30-10.00",
+                "Seminarium",
+                "B3",
+                *["A. Nowak"] * 6,
+                "Temat",
+            ],
+        ]
+    )
+    events = parse_neurology_rozpis(data, other)
+    assert len(events) == 6
+    assert {event.group for event in events} == set(GROUPS)
+    assert {event.subject for event in events} == {"Kardiologia"}
+    first = next(event for event in events if event.group == "8A")
+    assert first.title == "Kardiologia seminarium: Temat"
+    assert first.location == "B3"
+    assert first.source_ref.row == 14
+
+
 def test_typeless_row_with_classes_fails_fast(source):
     header = [2026, None, None, "Miejsce", *GROUPS, "Temat seminarium"]
     data = workbook_bytes(

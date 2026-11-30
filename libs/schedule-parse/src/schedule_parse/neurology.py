@@ -1,4 +1,4 @@
-"""Neurology Rozpis xlsx: date-first-column schedules fanning out per subgroup."""
+"""Department Rozpis xlsx: date-first-column schedules fanning out per subgroup."""
 
 from __future__ import annotations
 
@@ -16,28 +16,33 @@ from openpyxl.worksheet.worksheet import Worksheet
 
 logger = logging.getLogger(__name__)
 
-SUBJECT = "Neurologia"
+DEFAULT_SUBJECT = "Neurologia"
 
-DATE_PATTERN = re.compile(r"^(\d{1,2})\.(\d{1,2})(?:\s*\(([^)]*)\))?\s*$")
+# The Polish academic year starts in October: dates from October on belong to
+# the first calendar year of the "YYYY/YYYY" range, earlier months to the second.
+ACADEMIC_YEAR_START_MONTH = 10
+
+DATE_PATTERN = re.compile(
+    r"^(\d{1,2})\.(\d{1,2})(?:\.(\d{2,4}))?(?:\s*\(([^)]*)\))?\s*$"
+)
 TIME_PATTERN = re.compile(r"^(\d{1,2})[.:](\d{2})\s*-\s*(\d{1,2})[.:](\d{2})$")
 WEEKDAYS = {"pon": 0, "wt": 1, "śr": 2, "cz": 3, "czw": 3, "pt": 4, "sob": 5, "nd": 6}
-
-_DATE_INDEX = 0
-_TIME_INDEX = 1
-_TYPE_INDEX = 2
 
 
 @dataclass(frozen=True)
 class _Header:
     row: int
     sheet: str
+    date_column: int
+    time_column: int
+    type_column: int
     place_column: int
     topic_column: int | None
     subgroup_columns: dict[str, int]
 
 
 def parse_neurology_rozpis(data: bytes, source: Source) -> list[Event]:
-    """Parse one neurology Rozpis workbook into one event per non-empty cell."""
+    """Parse one department Rozpis workbook into one event per non-empty cell."""
     start_year = _academic_start_year(source)
     workbook = openpyxl.load_workbook(io.BytesIO(data), data_only=True)
     try:
@@ -65,14 +70,13 @@ def _find_header(
 
 
 def _read_header(sheet: Worksheet, source: Source, start_year: int) -> _Header | None:
-    for row in sheet.iter_rows(min_row=1, max_row=10):
+    for row in sheet.iter_rows(min_row=1):
         cells = list(row)
         place_column = next(
             (
                 cell.column
                 for cell in cells
-                if isinstance(cell.value, str)
-                and cell.value.strip().lower() == "miejsce"
+                if _normalize_header(cell.value) == "miejsce"
             ),
             None,
         )
@@ -84,6 +88,12 @@ def _read_header(sheet: Worksheet, source: Source, start_year: int) -> _Header |
     return None
 
 
+def _normalize_header(value: object) -> str:
+    if not isinstance(value, str) or not value.strip():
+        return ""
+    return " ".join(value.split()).casefold()
+
+
 def _build_header(
     sheet: str,
     row: int,
@@ -92,37 +102,59 @@ def _build_header(
     source: Source,
     start_year: int,
 ) -> _Header:
+    if not isinstance(place_column, int) or place_column < 4:
+        raise ValueError(
+            f"source {source.key!r} sheet {sheet!r} row {row}: "
+            "need date, time, and type columns before 'miejsce'"
+        )
+    date_column, time_column, type_column = (
+        place_column - 3,
+        place_column - 2,
+        place_column - 1,
+    )
+    wanted = {_normalize_header(group): group for group in source.groups}
     subgroups: dict[str, int] = {}
     for cell in cells:
-        if isinstance(cell.value, str) and str(cell.value).strip() in source.groups:
+        normalized = _normalize_header(cell.value)
+        if normalized in wanted:
             if not isinstance(cell.column, int):
                 raise ValueError(
                     f"source {source.key!r} sheet {sheet!r} has an invalid column"
                 )
-            subgroups[str(cell.value).strip()] = cell.column
+            subgroups[wanted[normalized]] = cell.column
     if set(subgroups) != set(source.groups):
+        found = sorted(
+            {
+                cell.value.strip()
+                for cell in cells
+                if isinstance(cell.value, str) and cell.value.strip()
+            }
+        )
         raise ValueError(
             f"source {source.key!r} groups {sorted(source.groups)} "
-            f"do not match sheet {sheet!r} row {row}: {sorted(subgroups)}"
+            f"do not match sheet {sheet!r} row {row}: {found}"
         )
     topic_column = next(
         (
             cell.column
             for cell in cells
-            if isinstance(cell.value, str)
-            and str(cell.value).strip().lower().startswith("temat")
+            if _normalize_header(cell.value).startswith("temat")
         ),
         None,
     )
-    year_cell = cells[_DATE_INDEX].value
-    if isinstance(year_cell, int) and year_cell != start_year:
+    end_year = start_year + 1
+    year_cell = cells[date_column - 1].value
+    if isinstance(year_cell, int) and year_cell not in (start_year, end_year):
         raise ValueError(
             f"source {source.key!r} sheet {sheet!r} year {year_cell} "
-            f"does not match registry {start_year}"
+            f"does not match registry {start_year}/{end_year}"
         )
     return _Header(
         row=row,
         sheet=sheet,
+        date_column=date_column,
+        time_column=time_column,
+        type_column=type_column,
         place_column=place_column,
         topic_column=topic_column,
         subgroup_columns=subgroups,
@@ -141,10 +173,10 @@ def _read_events(
     for row in sheet.iter_rows(min_row=header.row + 1):
         if _is_empty_row(row):
             continue
-        day = _parse_day(row[_DATE_INDEX].value, start_year)
+        day = _parse_day(row[header.date_column - 1].value, start_year)
         if day is not None:
             current_day = day
-        slot = _parse_slot(row[_TIME_INDEX].value)
+        slot = _parse_slot(row[header.time_column - 1].value)
         if slot is None:
             if _has_class_signals(row, header, subgroup_items):
                 raise ValueError(
@@ -168,13 +200,28 @@ def _is_empty_row(row: tuple[Cell, ...]) -> bool:
 
 
 def _parse_day(value: object, start_year: int) -> date | None:
+    end_year = start_year + 1
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
     if not isinstance(value, str) or not value.strip():
         return None
     match = DATE_PATTERN.match(value.strip())
     if match is None:
         raise ValueError(f"unrecognized date cell: {value!r}")
-    day, month, weekday = int(match.group(1)), int(match.group(2)), match.group(3)
-    year = start_year if month >= 10 else start_year + 1
+    day, month, year_text, weekday = (
+        int(match.group(1)),
+        int(match.group(2)),
+        match.group(3),
+        match.group(4),
+    )
+    if year_text is None:
+        year = start_year if month >= ACADEMIC_YEAR_START_MONTH else end_year
+    else:
+        year = int(year_text) + (2000 if len(year_text) == 2 else 0)
+        if year not in (start_year, end_year):
+            raise ValueError(f"date {value!r} is outside {start_year}/{end_year}")
     try:
         resolved = date(year, month, day)
     except ValueError:
@@ -207,7 +254,7 @@ def _has_class_signals(
     header: _Header,
     subgroup_items: list[tuple[str, int]],
 ) -> bool:
-    type_value = row[_TYPE_INDEX].value
+    type_value = row[header.type_column - 1].value
     if isinstance(type_value, str) and type_value.strip():
         return True
     return any(
@@ -224,7 +271,7 @@ def _row_events(
     day: date,
     slot: tuple[int, int, int, int],
 ) -> list[Event]:
-    raw_type = row[_TYPE_INDEX].value
+    raw_type = row[header.type_column - 1].value
     kind = raw_type.strip().lower() if isinstance(raw_type, str) else ""
     instructor_cells = [
         (group, row[column - 1].value) for group, column in subgroup_items
@@ -235,8 +282,9 @@ def _row_events(
                 f"sheet {header.sheet!r} row {row[0].row}: classes without a type"
             )
         return []
+    subject = source.subject or DEFAULT_SUBJECT
     topic = _parse_topic(row, header)
-    title = f"{SUBJECT} {kind}: {topic}" if topic else f"{SUBJECT} {kind}"
+    title = f"{subject} {kind}: {topic}" if topic else f"{subject} {kind}"
     row_place = _parse_place(row[header.place_column - 1].value)
     start, end = _slot_datetimes(day, slot)
     events: list[Event] = []
@@ -254,7 +302,7 @@ def _row_events(
                 ),
                 group=group,
                 year=source.year,
-                subject=SUBJECT,
+                subject=subject,
                 location=row_place or embedded_place or "",
                 description=instructor,
             )
