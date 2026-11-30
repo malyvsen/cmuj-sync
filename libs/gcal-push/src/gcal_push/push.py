@@ -29,8 +29,17 @@ class PushSummary:
 
 
 def matches_group(event_group: str, wanted_group: str) -> bool:
-    """Match a dean's group or one of its subgroups (8 matches 8A)."""
-    return event_group == wanted_group or wanted_group.startswith(event_group)
+    """Match a dean's group or one of its subgroups (8 matches 8A).
+
+    A bare dean number (e.g. ``8``) covers its lettered subgroups (``8A``);
+    anything else only matches itself. The letter-boundary check keeps dean
+    ``1`` from matching ``11A`` and ``8`` from matching ``81``.
+    """
+    if event_group == wanted_group:
+        return True
+    if event_group.isdigit() and wanted_group.startswith(event_group):
+        return wanted_group[len(event_group) :].isalpha()
+    return False
 
 
 def push(

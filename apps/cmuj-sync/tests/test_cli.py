@@ -63,6 +63,42 @@ def test_parse_lists_group_events(rozpis_file, capsys):
     assert "2 events for group 8A" in out
 
 
+def test_parse_rejects_unknown_group(rozpis_file, capsys):
+    assert (
+        main(
+            [
+                "parse",
+                "--source",
+                "neurology",
+                "--group",
+                "99",
+                "--file",
+                str(rozpis_file),
+            ]
+        )
+        == 1
+    )
+    assert "unknown group '99'" in capsys.readouterr().err
+
+
+def test_parse_accepts_dean_parent_group(rozpis_file, capsys):
+    assert (
+        main(
+            [
+                "parse",
+                "--source",
+                "neurology",
+                "--group",
+                "8",
+                "--file",
+                str(rozpis_file),
+            ]
+        )
+        == 0
+    )
+    assert "0 events for group 8" in capsys.readouterr().out
+
+
 def test_parse_without_cache_or_file_errors(tmp_path, capsys):
     assert (
         main(

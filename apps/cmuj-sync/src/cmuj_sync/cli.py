@@ -9,6 +9,7 @@ from pathlib import Path
 
 from calendar_types import Event
 from cmuj_sources import (
+    Source,
     fetch_source,
     find_cached,
     get_source,
@@ -110,6 +111,7 @@ def load_events(args: argparse.Namespace) -> list[Event]:
     """Parse events from --file or the offline cache (never the network)."""
     key = args.key or DEFAULT_KEYS[args.source]
     source = get_source(key)
+    _ensure_known_group(source, args.group)
     if args.file is not None:
         data = args.file.read_bytes()
     else:
@@ -121,6 +123,26 @@ def load_events(args: argparse.Namespace) -> list[Event]:
             )
         data = cached.read_bytes()
     return PARSERS[args.source](data, source)
+
+
+def _ensure_known_group(source: Source, group: str) -> None:
+    """Fail fast when the requested group is outside the registry set.
+
+    Sources with an empty group set cover everyone, so any group passes.
+    Otherwise accept the group itself or its dean parent/child, so the
+    registry may pin either level (``8`` vs ``8A``).
+    """
+    if not source.groups:
+        return
+    if any(
+        group == known or matches_group(known, group) or matches_group(group, known)
+        for known in source.groups
+    ):
+        return
+    raise ValueError(
+        f"unknown group {group!r} for source {source.key!r}: "
+        f"expected one of {', '.join(source.groups)}"
+    )
 
 
 if __name__ == "__main__":

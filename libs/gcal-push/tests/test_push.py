@@ -78,6 +78,15 @@ def test_matches_group_covers_parent_and_subgroups():
     assert not matches_group("8A", "8")
 
 
+def test_matches_group_respects_subgroup_boundary():
+    assert matches_group("8", "8")
+    assert matches_group("11", "11C")
+    assert not matches_group("1", "11A")
+    assert not matches_group("8", "81")
+    assert not matches_group("8", "11A")
+    assert not matches_group("11", "8A")
+
+
 def test_push_inserts_then_skips_unchanged():
     service = FakeService()
     events = [make_event()]
