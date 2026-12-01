@@ -164,7 +164,65 @@ def test_run_rejects_unknown_group(monkeypatch, capsys):
         cli_module, "list_sources", lambda: sources("https://example.invalid")
     )
     assert main(["run", "--year", "IV", "--group", "99"]) == 1
-    assert "unknown group '99'" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "unknown group '99'" in err
+    assert "for year 'IV'" in err
+
+
+def test_run_skips_non_covering_sources(monkeypatch, capsys):
+    from datetime import datetime
+
+    from calendar_types import WARSAW_TZ, Event, SourceRef
+
+    matrix = Source(
+        key="matrix-iv",
+        url="https://example.invalid/matrix.pdf",
+        kind="rotation-matrix",
+        academic_year="2026/2027",
+        year="IV",
+        groups=(),
+        current=True,
+    )
+    rozpis = Source(
+        key="neuro-wl-8-11",
+        url="https://example.invalid/rozpis.xlsx",
+        kind="neurology-rozpis",
+        academic_year="2026/2027",
+        year="IV",
+        groups=GROUPS,
+        current=True,
+    )
+    monkeypatch.setattr(cli_module, "list_sources", lambda: [matrix, rozpis])
+    fetched: list[str] = []
+    monkeypatch.setattr(
+        cli_module, "fetch_url", lambda url: fetched.append(url) or b"matrix"
+    )
+    event = Event(
+        title="Neurologia (blok 2)",
+        start=datetime(2026, 12, 1, 8, 0, tzinfo=WARSAW_TZ),
+        end=datetime(2026, 12, 1, 13, 30, tzinfo=WARSAW_TZ),
+        source_ref=SourceRef(url=matrix.url),
+        group="2C",
+        year="IV",
+        subject="Neurologia",
+    )
+
+    def fake_matrix(data, source):
+        assert source.key == "matrix-iv"
+        assert data == b"matrix"
+        return [event]
+
+    def fake_rozpis(data, source):
+        raise AssertionError("non-covering source must not be fetched")
+
+    monkeypatch.setattr(
+        cli_module,
+        "PARSERS",
+        {"rotation-matrix": fake_matrix, "neurology-rozpis": fake_rozpis},
+    )
+    assert main(["run", "--year", "IV", "--group", "2C", "--dry-run"]) == 0
+    assert fetched == [matrix.url]
+    assert "would upsert 1 events for group 2C" in capsys.readouterr().out
 
 
 def test_run_accepts_dean_parent_group(monkeypatch, capsys, stub_url):

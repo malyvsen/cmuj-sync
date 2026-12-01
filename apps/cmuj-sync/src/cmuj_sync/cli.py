@@ -44,10 +44,23 @@ def build_parser() -> argparse.ArgumentParser:
 
 def run(args: argparse.Namespace) -> int:
     sources = _resolve_sources(args.year)
+    covering = [source for source in sources if _covers_group(source, args.group)]
     for source in sources:
-        _ensure_known_group(source, args.group)
+        if source not in covering:
+            logger.info(
+                "skipping source %s: group %s not covered",
+                source.key,
+                args.group,
+            )
+    if not covering:
+        known = sorted({group for source in sources for group in source.groups})
+        known_display = ", ".join(known) if known else "none"
+        raise ValueError(
+            f"unknown group {args.group!r} for year {args.year!r}: "
+            f"expected one of {known_display}"
+        )
     events: list[Event] = []
-    for source in sources:
+    for source in covering:
         data = fetch_url(source.url)
         events.extend(PARSERS[source.kind](data, source))
     selected = [event for event in events if matches_group(event.group, args.group)]
@@ -81,23 +94,18 @@ def _resolve_sources(year: str) -> list[Source]:
     return [source for source in year_matches if source.kind in PARSERS]
 
 
-def _ensure_known_group(source: Source, group: str) -> None:
-    """Fail fast when the requested group is outside the registry set.
+def _covers_group(source: Source, group: str) -> bool:
+    """Whether one source covers a requested group.
 
     Sources with an empty group set cover everyone, so any group passes.
     Otherwise accept the group itself or its dean parent/child, so the
     registry may pin either level (``8`` vs ``8A``).
     """
     if not source.groups:
-        return
-    if any(
+        return True
+    return any(
         group == known or matches_group(known, group) or matches_group(group, known)
         for known in source.groups
-    ):
-        return
-    raise ValueError(
-        f"unknown group {group!r} for source {source.key!r}: "
-        f"expected one of {', '.join(source.groups)}"
     )
 
 
