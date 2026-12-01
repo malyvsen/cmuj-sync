@@ -7,6 +7,7 @@ dependencies = [
     "calendar-types",
     "cmuj-sources",
     "gcal-push",
+    "pyyaml>=6.0",
     "schedule-parse",
 ]
 

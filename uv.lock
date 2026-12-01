@@ -170,6 +170,7 @@ dependencies = [
     { name = "calendar-types" },
     { name = "cmuj-sources" },
     { name = "gcal-push" },
+    { name = "pyyaml" },
     { name = "schedule-parse" },
 ]
 
@@ -178,6 +179,7 @@ requires-dist = [
     { name = "calendar-types", editable = "libs/calendar-types" },
     { name = "cmuj-sources", editable = "libs/cmuj-sources" },
     { name = "gcal-push", editable = "libs/gcal-push" },
+    { name = "pyyaml", specifier = ">=6.0" },
     { name = "schedule-parse", editable = "libs/schedule-parse" },
 ]
 
