@@ -7,6 +7,7 @@ from calendar_types import WARSAW_TZ, Event, SourceRef
 
 import gcal_push.auth as auth_module
 from gcal_push import PushSummary, matches_group, push
+from gcal_push.push import DEFAULT_CALENDAR_NAME, TIME_ZONE, ensure_calendar
 
 
 def make_event(
@@ -52,6 +53,7 @@ class FakeEvents:
         **kwargs,
     ):
         self.calls.append("list")
+        self._service.used_calendar_ids.append(calendarId)
         if privateExtendedProperty is not None:
             key, _, value = (privateExtendedProperty or "").partition("=")
             return FakeRequest(
@@ -78,6 +80,7 @@ class FakeEvents:
 
     def insert(self, calendarId, body):
         self.calls.append("insert")
+        self._service.used_calendar_ids.append(calendarId)
         event_id = f"id-{self._service.next_id}"
         self._service.next_id += 1
         self._service.store[event_id] = {"id": event_id, **body}
@@ -85,24 +88,67 @@ class FakeEvents:
 
     def patch(self, calendarId, eventId, body):
         self.calls.append("patch")
+        self._service.used_calendar_ids.append(calendarId)
         stored = self._service.store[eventId]
         stored.update(body)
         return FakeRequest(stored)
 
     def delete(self, calendarId, eventId):
         self.calls.append("delete")
+        self._service.used_calendar_ids.append(calendarId)
         del self._service.store[eventId]
         return FakeRequest({})
 
 
+class FakeCalendarList:
+    def __init__(self, service):
+        self._service = service
+
+    def list(self, maxResults=250, fields=None, pageToken=None):
+        self._service.calls.append("calendarList.list")
+        self._service.calendar_list_kwargs.append(
+            {"maxResults": maxResults, "fields": fields, "pageToken": pageToken}
+        )
+        index = int(pageToken) if pageToken else 0
+        pages = self._service.calendar_pages
+        items = pages[index] if index < len(pages) else []
+        result: dict = {"items": items}
+        if index + 1 < len(pages):
+            result["nextPageToken"] = str(index + 1)
+        return FakeRequest(result)
+
+
+class FakeCalendars:
+    def __init__(self, service):
+        self._service = service
+
+    def insert(self, body):
+        self._service.calls.append("calendars.insert")
+        self._service.calendar_inserts.append(body)
+        new_id = f"cal-{len(self._service.calendar_inserts)}"
+        return FakeRequest({"id": new_id, **body})
+
+
 class FakeService:
-    def __init__(self):
+    def __init__(self, calendar_pages: list[list[dict]] | None = None):
         self.store: dict = {}
         self.calls: list[str] = []
         self.next_id = 1
+        self.calendar_pages: list[list[dict]] = (
+            calendar_pages if calendar_pages is not None else []
+        )
+        self.calendar_list_kwargs: list[dict] = []
+        self.calendar_inserts: list[dict] = []
+        self.used_calendar_ids: list[str] = []
 
     def events(self):
         return FakeEvents(self)
+
+    def calendarList(self):
+        return FakeCalendarList(self)
+
+    def calendars(self):
+        return FakeCalendars(self)
 
 
 def test_matches_group_covers_parent_and_subgroups():
@@ -289,3 +335,119 @@ def test_reupload_patches_instead_of_delete_and_insert():
     assert summary == PushSummary(inserted=0, updated=1, unchanged=0, deleted=0)
     assert "delete" not in service.calls
     assert len(service.store) == 1
+
+
+def test_ensure_calendar_finds_existing():
+    service = FakeService(
+        calendar_pages=[[{"id": "cmuj-id", "summary": DEFAULT_CALENDAR_NAME}]]
+    )
+    assert ensure_calendar(service) == "cmuj-id"
+    assert service.calls == ["calendarList.list"]
+    assert service.calendar_inserts == []
+    kwargs = service.calendar_list_kwargs[0]
+    assert kwargs["maxResults"] == 250
+    assert kwargs["fields"] == "items(id,summary),nextPageToken"
+
+
+def test_ensure_calendar_creates_on_miss():
+    service = FakeService(calendar_pages=[[{"id": "other", "summary": "Other"}]])
+    assert ensure_calendar(service) == "cal-1"
+    assert service.calls == ["calendarList.list", "calendars.insert"]
+    assert service.calendar_inserts == [
+        {"summary": DEFAULT_CALENDAR_NAME, "timeZone": TIME_ZONE}
+    ]
+    assert TIME_ZONE == "Europe/Warsaw"
+
+
+def test_ensure_calendar_paginates():
+    service = FakeService(
+        calendar_pages=[
+            [{"id": "other", "summary": "Other"}],
+            [{"id": "cmuj-id", "summary": DEFAULT_CALENDAR_NAME}],
+        ]
+    )
+    assert ensure_calendar(service) == "cmuj-id"
+    assert service.calls == ["calendarList.list", "calendarList.list"]
+    assert service.calendar_inserts == []
+    assert service.calendar_list_kwargs[0]["pageToken"] is None
+    assert service.calendar_list_kwargs[1]["pageToken"] == "1"
+
+
+def test_push_with_none_resolves_once():
+    service = FakeService(
+        calendar_pages=[[{"id": "cmuj-id", "summary": DEFAULT_CALENDAR_NAME}]]
+    )
+    summary = push([make_event()], None, "8A", "IV", dry_run=False, service=service)
+    assert summary == PushSummary(inserted=1, updated=0, unchanged=0)
+    assert service.calls.count("calendarList.list") == 1
+    assert "calendars.insert" not in service.calls
+    assert service.used_calendar_ids
+    assert set(service.used_calendar_ids) == {"cmuj-id"}
+
+
+def test_push_explicit_id_bypasses_lookup():
+    service = FakeService()
+    summary = push(
+        [make_event()], "explicit-id", "8A", "IV", dry_run=False, service=service
+    )
+    assert summary == PushSummary(inserted=1, updated=0, unchanged=0)
+    assert "calendarList.list" not in service.calls
+    assert "calendars.insert" not in service.calls
+    assert set(service.used_calendar_ids) == {"explicit-id"}
+
+
+def test_dry_run_with_none_makes_no_service_calls(caplog):
+    service = FakeService()
+    with caplog.at_level("INFO"):
+        summary = push([make_event()], None, "8A", "IV", dry_run=True, service=service)
+    assert summary == PushSummary(inserted=0, updated=0, unchanged=0)
+    assert service.calls == []
+    assert service.used_calendar_ids == []
+
+
+def test_narrow_scope_token_forces_reauth(monkeypatch, tmp_path):
+    from google.oauth2.credentials import Credentials
+
+    monkeypatch.setattr(auth_module, "_repo_root", lambda: tmp_path)
+    state = tmp_path / ".state"
+    state.mkdir()
+    (state / "credentials.json").write_text(
+        '{"installed": {"client_id": "x", "client_secret": "y", '
+        '"redirect_uris": ["http://localhost"]}}',
+        encoding="utf-8",
+    )
+    narrow = Credentials(
+        token="valid-token",
+        refresh_token="refresh",
+        token_uri="https://oauth2.googleapis.com/token",
+        client_id="x",
+        client_secret="y",
+        scopes=["https://www.googleapis.com/auth/calendar.events"],
+    )
+    assert narrow.valid
+    (state / "token.json").write_text(narrow.to_json(), encoding="utf-8")
+
+    flow_calls: list[list[str]] = []
+
+    class FakeFlow:
+        def run_local_server(self, port=0):
+            return Credentials(
+                token="new-token",
+                refresh_token="refresh",
+                token_uri="https://oauth2.googleapis.com/token",
+                client_id="x",
+                client_secret="y",
+                scopes=[auth_module.CALENDAR_SCOPE],
+            )
+
+    def fake_from_file(path, scopes):
+        flow_calls.append(scopes)
+        return FakeFlow()
+
+    monkeypatch.setattr(
+        auth_module.InstalledAppFlow, "from_client_secrets_file", fake_from_file
+    )
+    monkeypatch.setattr(auth_module, "build", lambda *args, **kwargs: "service")
+    assert auth_module.CALENDAR_SCOPE == "https://www.googleapis.com/auth/calendar"
+    assert auth_module.get_service() == "service"
+    assert flow_calls == [[auth_module.CALENDAR_SCOPE]]

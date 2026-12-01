@@ -13,7 +13,7 @@ from googleapiclient.discovery import build
 
 logger = logging.getLogger(__name__)
 
-CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events"
+CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar"
 STATE_DIR_NAME = ".state"
 CLIENT_SECRETS_FILENAME = "credentials.json"
 TOKEN_FILENAME = "token.json"
@@ -25,9 +25,9 @@ def get_service() -> Any:
     token_path = directory / TOKEN_FILENAME
     credentials: Credentials | None = None
     if token_path.exists():
-        credentials = Credentials.from_authorized_user_file(
-            str(token_path), [CALENDAR_SCOPE]
-        )
+        loaded = Credentials.from_authorized_user_file(str(token_path), None)
+        if loaded.has_scopes([CALENDAR_SCOPE]):
+            credentials = loaded
     if credentials is not None and credentials.valid:
         return build("calendar", "v3", credentials=credentials)
     if credentials is not None and credentials.expired and credentials.refresh_token:

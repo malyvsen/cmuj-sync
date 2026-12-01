@@ -18,6 +18,7 @@ STABLE_ID_KEY = "cmujStableId"
 SOURCE_HASH_KEY = "sourceHash"
 GROUP_KEY = "cmujGroup"
 YEAR_KEY = "cmujYear"
+DEFAULT_CALENDAR_NAME = "CMUJ"
 
 
 @dataclass(frozen=True)
@@ -48,7 +49,7 @@ def matches_group(event_group: str, wanted_group: str) -> bool:
 
 def push(
     events: list[Event],
-    calendar_id: str,
+    calendar_id: str | None,
     group: str,
     year: str,
     dry_run: bool,
@@ -58,7 +59,9 @@ def push(
 
     Pushed events are tagged with the requested group and year (rather than
     each event's own dean-collapsed group) so a later push for the same
-    request can list and delete exactly its own orphans.
+    request can list and delete exactly its own orphans. A `None` calendar id
+    resolves to the auto-managed `CMUJ` calendar; an explicit id is used
+    verbatim with no lookup.
     """
     selected = [event for event in events if matches_group(event.group, group)]
     if dry_run:
@@ -67,19 +70,45 @@ def push(
         return PushSummary(inserted=0, updated=0, unchanged=0)
     if service is None:
         service = get_service()
+    resolved = calendar_id if calendar_id is not None else ensure_calendar(service)
     inserted = updated = unchanged = 0
     for event in selected:
-        action = _upsert(service, calendar_id, event, group, year)
+        action = _upsert(service, resolved, event, group, year)
         if action == "inserted":
             inserted += 1
         elif action == "updated":
             updated += 1
         else:
             unchanged += 1
-    deleted = _delete_stale(service, calendar_id, group, year, selected)
+    deleted = _delete_stale(service, resolved, group, year, selected)
     return PushSummary(
         inserted=inserted, updated=updated, unchanged=unchanged, deleted=deleted
     )
+
+
+def ensure_calendar(service: Any, name: str = DEFAULT_CALENDAR_NAME) -> str:
+    """Find-or-create a calendar by exact name, returning its id."""
+    page_token: str | None = None
+    while True:
+        kwargs: dict[str, Any] = {
+            "maxResults": 250,
+            "fields": "items(id,summary),nextPageToken",
+        }
+        if page_token is not None:
+            kwargs["pageToken"] = page_token
+        page = service.calendarList().list(**kwargs).execute()
+        for item in page.get("items", []):
+            if item.get("summary") == name:
+                return item["id"]
+        page_token = page.get("nextPageToken")
+        if not page_token:
+            break
+    created = (
+        service.calendars()
+        .insert(body={"summary": name, "timeZone": TIME_ZONE})
+        .execute()
+    )
+    return created["id"]
 
 
 def _upsert(
