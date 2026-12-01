@@ -315,3 +315,109 @@ def test_run_suppresses_overlapped_matrix_placeholders(monkeypatch, capsys):
     )
     assert main(["run", "--year", "IV", "--group", "8A", "--dry-run"]) == 0
     assert "would upsert 3 events for group 8A" in capsys.readouterr().out
+
+
+def interna_source():
+    return Source(
+        key="interna-iv",
+        url="https://example.invalid/interna.pdf",
+        kind="interna",
+        academic_year="2026/2027",
+        year="IV",
+        groups=("8",),
+        current=True,
+    )
+
+
+def test_run_interna_without_flag_fails_before_fetch(monkeypatch, capsys):
+    monkeypatch.setattr(cli_module, "list_sources", lambda: [interna_source()])
+
+    def no_fetch(url):
+        raise AssertionError("missing flag must fail before any fetch")
+
+    monkeypatch.setattr(cli_module, "fetch_url", no_fetch)
+    assert main(["run", "--year", "IV", "--group", "8A", "--dry-run"]) == 1
+    err = capsys.readouterr().err
+    assert "--interna-subgroup" in err
+    assert "interna-iv" in err
+    assert "8A" in err
+
+
+def test_run_interna_with_flag_parses_only_that_podgrupa(monkeypatch, capsys):
+    source = interna_source()
+    monkeypatch.setattr(cli_module, "list_sources", lambda: [source])
+    monkeypatch.setattr(cli_module, "fetch_url", lambda url: b"data")
+
+    def fake_interna(data, source, subgroup=None):
+        assert source.key == "interna-iv"
+        assert subgroup == "8.1.1"
+        return [
+            Event(
+                title="Choroby wewnętrzne KChSN (blok 8)",
+                start=datetime(2026, 10, 6, 8, 0, tzinfo=WARSAW_TZ),
+                end=datetime(2026, 10, 6, 13, 30, tzinfo=WARSAW_TZ),
+                source_ref=SourceRef(url=source.url),
+                group="8",
+                year="IV",
+                subject="Choroby wewnętrzne",
+                description="8.1.1 collapsed to dean 8",
+            ),
+            Event(
+                title="Choroby wewnętrzne seminarium (blok 8)",
+                start=datetime(2026, 10, 2, 8, 0, tzinfo=WARSAW_TZ),
+                end=datetime(2026, 10, 2, 13, 30, tzinfo=WARSAW_TZ),
+                source_ref=SourceRef(url=source.url),
+                group="8",
+                year="IV",
+                subject="Choroby wewnętrzne",
+            ),
+        ]
+
+    monkeypatch.setattr(cli_module, "PARSERS", {"interna": fake_interna})
+    monkeypatch.setattr(cli_module, "parse_interna", fake_interna)
+    assert (
+        main(
+            [
+                "run",
+                "--year",
+                "IV",
+                "--group",
+                "8A",
+                "--interna-subgroup",
+                "8.1.1",
+                "--dry-run",
+            ]
+        )
+        == 0
+    )
+    assert "would upsert 2 events for group 8A" in capsys.readouterr().out
+
+
+def test_run_interna_subgroup_with_wrong_dean_fails(monkeypatch, capsys):
+    dean_two = Source(
+        key="interna-iv",
+        url="https://example.invalid/interna.pdf",
+        kind="interna",
+        academic_year="2026/2027",
+        year="IV",
+        groups=("2",),
+        current=True,
+    )
+    monkeypatch.setattr(cli_module, "list_sources", lambda: [dean_two])
+    monkeypatch.setattr(cli_module, "fetch_url", lambda url: b"data")
+    assert (
+        main(
+            [
+                "run",
+                "--year",
+                "IV",
+                "--group",
+                "2C",
+                "--interna-subgroup",
+                "8.1.1",
+                "--dry-run",
+            ]
+        )
+        == 1
+    )
+    assert "8.1.1" in capsys.readouterr().err

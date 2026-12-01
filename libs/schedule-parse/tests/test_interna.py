@@ -220,3 +220,20 @@ def test_group_mismatch_fails_fast(interna_bytes):
     )
     with pytest.raises(ValueError, match="do not match"):
         parse_interna(interna_bytes, other)
+
+
+def test_subgroup_filter_keeps_seminars_drops_other_podgrupy(source, interna_bytes):
+    events = parse_interna(interna_bytes, source, subgroup="1.1.1")
+    assert len(events) == 7
+    halves = [event for event in events if "seminarium" not in event.title]
+    assert len(halves) == 6
+    assert all("1.1.1 collapsed to dean 1" in event.description for event in halves)
+    assert all(event.group == "1" for event in events)
+    (seminar,) = [event for event in events if "seminarium" in event.title]
+    assert seminar.group == "1"
+
+
+def test_unknown_subgroup_raises_listing_podgrupy(source, interna_bytes):
+    with pytest.raises(ValueError, match="1.9.9") as exc_info:
+        parse_interna(interna_bytes, source, subgroup="1.9.9")
+    assert "1.1.1" in str(exc_info.value)

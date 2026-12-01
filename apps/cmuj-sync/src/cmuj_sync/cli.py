@@ -9,7 +9,8 @@ import sys
 from calendar_types import Event
 from cmuj_sources import FetchError, Source, fetch_url, list_sources
 from gcal_push import matches_group, push
-from schedule_parse import PARSERS
+from schedule_parse import PARSERS, parse_interna
+from schedule_parse.interna import SUBGROUP_PATTERN
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +37,7 @@ def build_parser() -> argparse.ArgumentParser:
     run_parser.add_argument("--group", required=True)
     run_parser.add_argument("--calendar-id", default="primary")
     run_parser.add_argument("--dry-run", action="store_true")
+    run_parser.add_argument("--interna-subgroup", default=None)
     run_parser.set_defaults(func=run)
     return parser
 
@@ -60,9 +62,13 @@ def run(args: argparse.Namespace) -> int:
             f"expected one of {known_display}"
         )
     events: list[Event] = []
+    subgroup = _require_interna_subgroup(covering, args)
     for source in covering:
         data = fetch_url(source.url)
-        events.extend(PARSERS[source.kind](data, source))
+        if source.kind == "interna":
+            events.extend(parse_interna(data, source, subgroup=subgroup))
+        else:
+            events.extend(PARSERS[source.kind](data, source))
     selected = [event for event in events if matches_group(event.group, args.group)]
     selected = _drop_overlapped_matrix_placeholders(selected, covering)
     summary = push(
@@ -94,6 +100,40 @@ def _resolve_sources(year: str) -> list[Source]:
         known_display = ", ".join(known) if known else "none"
         raise ValueError(f"unknown year {year!r}: expected one of {known_display}")
     return [source for source in year_matches if source.kind in PARSERS]
+
+
+def _require_interna_subgroup(
+    covering: list[Source], args: argparse.Namespace
+) -> str | None:
+    """One tracked Podgrupa for covering Interna sources, failing fast without it.
+
+    Interna files schedule whole dean groups per half-week cell while the
+    student only attends one Podgrupa, so a covering interna source needs
+    ``--interna-subgroup N.N.N``. The dean prefix must cover the requested
+    group (``2.2.2`` serves ``2C`` and ``2``), and validation happens before
+    any fetch.
+    """
+    interna = [source for source in covering if source.kind == "interna"]
+    if not interna:
+        return None
+    subgroup = args.interna_subgroup
+    if subgroup is None:
+        keys = ", ".join(source.key for source in interna)
+        raise ValueError(
+            f"interna source {keys} covers group {args.group!r}: "
+            "pass --interna-subgroup N.N.N (e.g. 2.2.2) to select one Podgrupa"
+        )
+    if not SUBGROUP_PATTERN.match(subgroup):
+        raise ValueError(
+            f"invalid --interna-subgroup {subgroup!r}: expected N.N.N (e.g. 2.2.2)"
+        )
+    dean = subgroup.split(".")[0]
+    if not matches_group(dean, args.group):
+        raise ValueError(
+            f"--interna-subgroup {subgroup!r} does not cover group {args.group!r}: "
+            f"dean {dean!r} matches no requested group"
+        )
+    return subgroup
 
 
 def _covers_group(source: Source, group: str) -> bool:

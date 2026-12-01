@@ -80,12 +80,16 @@ class _TeachingHalf:
     label: str
 
 
-def parse_interna(data: bytes, source: Source) -> list[Event]:
+def parse_interna(
+    data: bytes, source: Source, subgroup: str | None = None
+) -> list[Event]:
     """Parse one Interna semester PDF into one dated event per unit cell.
 
     Cell colors (seminar blue, KARD/PULM/GASTRO categories) carry no schedule
     information beyond the unit code itself, so they are not parsed: every
     non-empty half-week cell emits its unit for the collapsed dean group.
+    When `subgroup` names one Podgrupa (e.g. ``2.2.2``), only that row's
+    half-week cells emit; whole-dean seminar cells always emit.
     """
     config = _resolve_config(source)
     calendar = load_default_calendar(source.academic_year)
@@ -95,6 +99,7 @@ def parse_interna(data: bytes, source: Source) -> list[Event]:
         locations = _legend_locations(doc, source)
         events: list[Event] = []
         file_groups: set[str] = set()
+        file_subgroups: set[str] = set()
         data_pages = range(len(doc) - 1)
         if not data_pages:
             raise ValueError(
@@ -108,7 +113,7 @@ def parse_interna(data: bytes, source: Source) -> list[Event]:
                     f"source {source.key!r} page {page_number}: no Interna week table"
                 )
             for table_number, table in enumerate(tables):
-                table_events, table_groups = _table_events(
+                table_events, table_groups, table_subgroups = _table_events(
                     table.extract(),
                     page_number,
                     table_number,
@@ -117,10 +122,17 @@ def parse_interna(data: bytes, source: Source) -> list[Event]:
                     calendar,
                     offset,
                     locations,
+                    subgroup,
                 )
                 events.extend(table_events)
                 file_groups |= table_groups
+                file_subgroups |= table_subgroups
         check_file_groups(source, file_groups, "file dean groups")
+        if subgroup is not None and subgroup not in file_subgroups:
+            raise ValueError(
+                f"source {source.key!r} has no Podgrupa {subgroup!r}: "
+                f"file podgrupy {sorted(file_subgroups)}"
+            )
         return sorted(events)
     finally:
         doc.close()
@@ -212,18 +224,20 @@ def _table_events(
     calendar: TeachingCalendar,
     offset: int,
     locations: dict[str, str],
-) -> tuple[list[Event], set[str]]:
-    """Events plus dean groups from one week table."""
+    subgroup: str | None = None,
+) -> tuple[list[Event], set[str], set[str]]:
+    """Events plus dean groups plus podgrupy from one week table."""
     header = _week_header_row(rows, page, table, source)
     halves = _teaching_halves(rows[header], header, page, table, source, offset)
     subject = source.subject or DEFAULT_SUBJECT
     events: list[Event] = []
     file_groups: set[str] = set()
+    file_subgroups: set[str] = set()
     dean: str | None = None
     for row_number in range(header + 1, len(rows)):
         cells = rows[row_number]
-        subgroup = cells[2].strip() if len(cells) > 2 and cells[2] else ""
-        if not SUBGROUP_PATTERN.match(subgroup):
+        row_subgroup = cells[2].strip() if len(cells) > 2 and cells[2] else ""
+        if not SUBGROUP_PATTERN.match(row_subgroup):
             if any(
                 (cell or "").strip() in config.subjects
                 for cell in cells[3 : 3 + len(halves)]
@@ -242,6 +256,7 @@ def _table_events(
                     table,
                 )
             continue
+        file_subgroups.add(row_subgroup)
         raw_dean = cells[0].strip() if len(cells) > 0 and cells[0] else ""
         if raw_dean:
             if not DEAN_PATTERN.match(raw_dean):
@@ -281,6 +296,8 @@ def _table_events(
                     )
                 )
                 continue
+            if subgroup is not None and row_subgroup != subgroup:
+                continue
             events.extend(
                 _half_events(
                     page,
@@ -291,13 +308,13 @@ def _table_events(
                     calendar,
                     subject,
                     dean,
-                    subgroup,
+                    row_subgroup,
                     half,
                     code,
                     locations,
                 )
             )
-    return events, file_groups
+    return events, file_groups, file_subgroups
 
 
 def _week_header_row(
