@@ -14,14 +14,14 @@ from googleapiclient.discovery import build
 logger = logging.getLogger(__name__)
 
 CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events"
-CONFIG_DIR_NAME = "cmuj-sync"
+STATE_DIR_NAME = ".state"
 CLIENT_SECRETS_FILENAME = "credentials.json"
 TOKEN_FILENAME = "token.json"
 
 
-def get_service(config_dir: Path | None = None) -> Any:
+def get_service() -> Any:
     """Authenticate with the desktop flow and build the Calendar client."""
-    directory = Path(config_dir) if config_dir is not None else default_config_dir()
+    directory = _state_dir()
     token_path = directory / TOKEN_FILENAME
     credentials: Credentials | None = None
     if token_path.exists():
@@ -49,6 +49,14 @@ def get_service(config_dir: Path | None = None) -> Any:
     return build("calendar", "v3", credentials=credentials)
 
 
-def default_config_dir() -> Path:
-    """Config home for secrets: ~/.config/cmuj-sync (never committed)."""
-    return Path.home() / ".config" / CONFIG_DIR_NAME
+def _state_dir() -> Path:
+    """Repo-local state dir for secrets (never committed)."""
+    return _repo_root() / STATE_DIR_NAME
+
+
+def _repo_root() -> Path:
+    """Innermost checkout root above this file, failing fast outside one."""
+    for parent in Path(__file__).resolve().parents:
+        if (parent / ".git").exists():
+            return parent
+    raise FileNotFoundError("cannot resolve state dir outside a git checkout")

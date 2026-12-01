@@ -7,4 +7,5 @@ __pycache__/
 *.py[codz]
 credentials.json
 token.json
+/.state/
 data/

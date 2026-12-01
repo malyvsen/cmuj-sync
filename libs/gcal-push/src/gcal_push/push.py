@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import logging
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from calendar_types import WARSAW_TZ, Event
@@ -50,7 +49,6 @@ def push(
     group: str,
     dry_run: bool,
     service: Any = None,
-    config_dir: Path | None = None,
 ) -> PushSummary:
     """Filter events by group and insert-or-patch them idempotently."""
     selected = [event for event in events if matches_group(event.group, group)]
@@ -59,7 +57,7 @@ def push(
             logger.info("would upsert %s (%s)", event.title, event.start.isoformat())
         return PushSummary(inserted=0, updated=0, unchanged=0)
     if service is None:
-        service = get_service(config_dir)
+        service = get_service()
     inserted = updated = unchanged = 0
     for event in selected:
         action = _upsert(service, calendar_id, event)

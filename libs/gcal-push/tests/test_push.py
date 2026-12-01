@@ -195,8 +195,10 @@ def test_dry_run_makes_no_service_calls(caplog):
     assert "would upsert" in caplog.text
 
 
-def test_missing_secrets_raises_helpfully(tmp_path):
-    from gcal_push import get_service
+def test_missing_secrets_raises_helpfully(tmp_path, monkeypatch):
+    from gcal_push import auth
 
-    with pytest.raises(FileNotFoundError, match="credentials.json"):
-        get_service(tmp_path)
+    monkeypatch.setattr(auth, "_repo_root", lambda: tmp_path)
+    with pytest.raises(FileNotFoundError, match="credentials.json") as excinfo:
+        auth.get_service()
+    assert str(tmp_path / ".state" / "credentials.json") in str(excinfo.value)

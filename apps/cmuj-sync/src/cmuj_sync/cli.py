@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
-from pathlib import Path
 
 from calendar_types import Event
 from cmuj_sources import FetchError, Source, fetch_url, list_sources
@@ -36,7 +35,6 @@ def build_parser() -> argparse.ArgumentParser:
     run_parser.add_argument("--year", required=True)
     run_parser.add_argument("--group", required=True)
     run_parser.add_argument("--calendar-id", default="primary")
-    run_parser.add_argument("--config-dir", type=Path, default=None)
     run_parser.add_argument("--dry-run", action="store_true")
     run_parser.set_defaults(func=run)
     return parser
@@ -71,7 +69,6 @@ def run(args: argparse.Namespace) -> int:
         calendar_id=args.calendar_id,
         group=args.group,
         dry_run=args.dry_run,
-        config_dir=args.config_dir,
     )
     if args.dry_run:
         print(f"would upsert {len(selected)} events for group {args.group}")

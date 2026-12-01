@@ -233,9 +233,7 @@ def test_run_accepts_dean_parent_group(monkeypatch, capsys, stub_url):
 def test_run_upserts_through_fake_service(monkeypatch, capsys, stub_url):
     push_module = importlib.import_module("gcal_push.push")
     stored = {}
-    monkeypatch.setattr(
-        push_module, "get_service", lambda config_dir=None: FakeService(stored)
-    )
+    monkeypatch.setattr(push_module, "get_service", lambda: FakeService(stored))
     monkeypatch.setattr(cli_module, "list_sources", lambda: sources(stub_url))
     assert main(["run", "--year", "IV", "--group", "8A"]) == 0
     assert len(stored) == 4
