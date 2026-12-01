@@ -590,3 +590,34 @@ def test_monday_afternoon_column_expands(source):
     ]
     assert all(event.end.hour == 16 and event.end.minute == 45 for event in events)
     assert all(event.subject == "Evidence-based medicine" for event in events)
+
+
+def test_medycyna_rodzinna_starts_at_730(source):
+    rodzinna_fill = (0.9, 0.8, 0.6)
+    data = color_matrix_pdf(
+        [
+            (
+                "8",
+                [
+                    ("", rodzinna_fill),
+                    ("", NEURO_GREEN),
+                    ("", None),
+                    ("", None),
+                    ("", None),
+                ],
+            ),
+        ],
+        [
+            (rodzinna_fill, "Medycyna rodzinna"),
+            (NEURO_GREEN, "Neurologia"),
+        ],
+    )
+    events = parse_year_matrix(data, source)
+    rodzinna = [event for event in events if event.subject == "Medycyna rodzinna"]
+    assert len(rodzinna) == 5
+    assert all(event.start.hour == 7 and event.start.minute == 30 for event in rodzinna)
+    assert all(event.end.hour == 13 and event.end.minute == 30 for event in rodzinna)
+    assert all("7:30" in event.description for event in rodzinna)
+    neuro = [event for event in events if event.subject == "Neurologia"]
+    assert len(neuro) == 5
+    assert all(event.start.hour == 8 and event.start.minute == 0 for event in neuro)

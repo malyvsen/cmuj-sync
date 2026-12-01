@@ -570,7 +570,20 @@ def _block_events(
 ) -> list[Event]:
     """One block event per teaching date; `code` refines the description."""
     detail = f"kod {code}; " if code else ""
-    start_hour, start_minute, end_hour, end_minute = hours
+    # Medycyna rodzinna starts at 7:30 per the page-0 matrix footnote
+    # ("za wyjątkiem zajęć z Medycyny rodzinnej od godz. 7.30..."): the unit's
+    # exact end times are not in the matrix, so the end stays at the shared
+    # block end and only the start moves.
+    if subject == "Medycyna rodzinna":
+        start_hour, start_minute = 7, 30
+        end_hour, end_minute = hours[2], hours[3]
+        description = (
+            f"Tydzień dydaktyczny {week}; {detail}{source.key}; "
+            "start 7:30 per matrix footnote"
+        )
+    else:
+        start_hour, start_minute, end_hour, end_minute = hours
+        description = f"Tydzień dydaktyczny {week}; {detail}{source.key}"
     return [
         _event_on_day(
             source,
@@ -584,7 +597,7 @@ def _block_events(
             start_minute,
             end_hour,
             end_minute,
-            f"Tydzień dydaktyczny {week}; {detail}{source.key}",
+            description,
         )
         for day in dates
     ]
