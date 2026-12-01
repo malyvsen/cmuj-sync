@@ -70,13 +70,15 @@ def run(args: argparse.Namespace) -> int:
         calendar_id=args.calendar_id,
         group=args.group,
         dry_run=args.dry_run,
+        year=args.year,
     )
     if args.dry_run:
         print(f"would upsert {len(selected)} events for group {args.group}")
     else:
         print(
             f"inserted={summary.inserted} "
-            f"updated={summary.updated} unchanged={summary.unchanged}"
+            f"updated={summary.updated} unchanged={summary.unchanged} "
+            f"deleted={summary.deleted}"
         )
     return 0
 

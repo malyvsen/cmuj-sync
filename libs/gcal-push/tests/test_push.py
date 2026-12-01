@@ -1,3 +1,4 @@
+import dataclasses
 import re
 from datetime import datetime
 
@@ -39,11 +40,14 @@ class FakeEvents:
         self._service = service
         self.calls: list[str] = service.calls
 
+    def _private(self, event):
+        return (event.get("extendedProperties") or {}).get("private", {})
+
     def _find(self, stable_id):
         return [
             event
             for event in self._service.store.values()
-            if event["extendedProperties"]["private"]["cmujStableId"] == stable_id
+            if self._private(event).get("cmujStableId") == stable_id
         ]
 
     def list(
@@ -56,8 +60,20 @@ class FakeEvents:
     ):
         self.calls.append("list")
         if privateExtendedProperty is not None:
-            stable_id = (privateExtendedProperty or "").split("=", 1)[1]
-            return FakeRequest({"items": self._find(stable_id)})
+            key, _, value = (privateExtendedProperty or "").partition("=")
+            if key == "cmujStableId":
+                return FakeRequest({"items": self._find(value)})
+            if key == "cmujGroup":
+                return FakeRequest(
+                    {
+                        "items": [
+                            event
+                            for event in self._service.store.values()
+                            if self._private(event).get("cmujGroup") == value
+                        ]
+                    }
+                )
+            return FakeRequest({"items": []})
         assert timeMin is not None and timeMax is not None
         start = datetime.fromisoformat(timeMin)
         end = datetime.fromisoformat(timeMax)
@@ -73,7 +89,8 @@ class FakeEvents:
 
     def insert(self, calendarId, body):
         self.calls.append("insert")
-        event_id = f"id-{len(self._service.store) + 1}"
+        event_id = f"id-{self._service.next_id}"
+        self._service.next_id += 1
         self._service.store[event_id] = {"id": event_id, **body}
         return FakeRequest(self._service.store[event_id])
 
@@ -83,11 +100,17 @@ class FakeEvents:
         stored.update(body)
         return FakeRequest(stored)
 
+    def delete(self, calendarId, eventId):
+        self.calls.append("delete")
+        del self._service.store[eventId]
+        return FakeRequest({})
+
 
 class FakeService:
     def __init__(self):
         self.store: dict = {}
         self.calls: list[str] = []
+        self.next_id = 1
 
     def events(self):
         return FakeEvents(self)
@@ -171,8 +194,10 @@ def test_genuinely_new_event_still_inserts():
         subject="Neurologia",
     )
     summary = push([later], "primary", "8A", dry_run=False, service=service)
-    assert summary == PushSummary(inserted=1, updated=0, unchanged=0)
-    assert len(service.store) == 2
+    assert summary == PushSummary(inserted=1, updated=0, unchanged=0, deleted=1)
+    assert len(service.store) == 1
+    stored = next(iter(service.store.values()))
+    assert stored["extendedProperties"]["private"]["cmujStableId"] == later.stable_id
 
 
 def test_push_filters_by_group():
@@ -202,3 +227,68 @@ def test_missing_secrets_raises_helpfully(monkeypatch, tmp_path):
     expected = tmp_path / ".state" / "credentials.json"
     with pytest.raises(FileNotFoundError, match=re.escape(str(expected))):
         auth_module.get_service()
+
+
+def test_stale_orphan_deleted_same_id_kept():
+    service = FakeService()
+    wanted = make_event()
+    push([wanted], "primary", "8A", dry_run=False, service=service)
+    orphan = dataclasses.replace(
+        wanted,
+        title="Neurologia seminarium: Stare",
+        start=datetime(2026, 10, 4, 10, 15, tzinfo=WARSAW_TZ),
+        end=datetime(2026, 10, 4, 11, 45, tzinfo=WARSAW_TZ),
+    )
+    push([orphan], "primary", "8A", dry_run=False, service=service)
+    assert len(service.store) == 1
+    summary = push([wanted], "primary", "8A", dry_run=False, service=service)
+    assert summary == PushSummary(inserted=1, updated=0, unchanged=0, deleted=1)
+    assert len(service.store) == 1
+    stored = next(iter(service.store.values()))
+    assert stored["extendedProperties"]["private"]["cmujStableId"] == wanted.stable_id
+
+
+def test_stale_delete_skips_other_group_and_user_events():
+    service = FakeService()
+    wanted = make_event(group="8A")
+    push([wanted], "primary", "8A", dry_run=False, service=service)
+    other_group = make_event(group="8B")
+    push([other_group], "primary", "8B", dry_run=False, service=service)
+    service.store["user-1"] = {
+        "id": "user-1",
+        "summary": "Dentist",
+        "start": {"dateTime": wanted.start.isoformat()},
+    }
+    summary = push([wanted], "primary", "8A", dry_run=False, service=service)
+    assert summary.deleted == 0
+    assert "user-1" in service.store
+    assert any(
+        event.get("extendedProperties", {}).get("private", {}).get("cmujGroup") == "8B"
+        for event in service.store.values()
+    )
+
+
+def test_reupload_patches_instead_of_delete_and_insert():
+    service = FakeService()
+    old = make_event()
+    push([old], "primary", "8A", dry_run=False, service=service)
+    new = Event(
+        title=old.title,
+        start=old.start,
+        end=old.end,
+        source_ref=SourceRef(
+            url="https://example.test/rozpis-v2.xlsx",
+            sheet=old.source_ref.sheet,
+            row=99,
+        ),
+        group=old.group,
+        year=old.year,
+        subject=old.subject,
+        location=old.location,
+        description=old.description,
+    )
+    service.calls.clear()
+    summary = push([new], "primary", "8A", dry_run=False, service=service)
+    assert summary == PushSummary(inserted=0, updated=1, unchanged=0, deleted=0)
+    assert "delete" not in service.calls
+    assert len(service.store) == 1

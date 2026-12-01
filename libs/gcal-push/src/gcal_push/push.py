@@ -16,6 +16,8 @@ logger = logging.getLogger(__name__)
 TIME_ZONE = WARSAW_TZ.key
 STABLE_ID_KEY = "cmujStableId"
 SOURCE_HASH_KEY = "sourceHash"
+GROUP_KEY = "cmujGroup"
+YEAR_KEY = "cmujYear"
 
 
 @dataclass(frozen=True)
@@ -25,6 +27,7 @@ class PushSummary:
     inserted: int
     updated: int
     unchanged: int
+    deleted: int = 0
 
 
 def matches_group(event_group: str, wanted_group: str) -> bool:
@@ -49,8 +52,9 @@ def push(
     group: str,
     dry_run: bool,
     service: Any = None,
+    year: str | None = None,
 ) -> PushSummary:
-    """Filter events by group and insert-or-patch them idempotently."""
+    """Filter events by group, insert-or-patch them, then delete orphans."""
     selected = [event for event in events if matches_group(event.group, group)]
     if dry_run:
         for event in selected:
@@ -58,19 +62,31 @@ def push(
         return PushSummary(inserted=0, updated=0, unchanged=0)
     if service is None:
         service = get_service()
+    effective_year = year
+    if effective_year is None and selected:
+        effective_year = selected[0].year
     inserted = updated = unchanged = 0
     for event in selected:
-        action = _upsert(service, calendar_id, event)
+        action = _upsert(service, calendar_id, event, group, effective_year)
         if action == "inserted":
             inserted += 1
         elif action == "updated":
             updated += 1
         else:
             unchanged += 1
-    return PushSummary(inserted=inserted, updated=updated, unchanged=unchanged)
+    deleted = _delete_stale(service, calendar_id, group, effective_year, selected)
+    return PushSummary(
+        inserted=inserted, updated=updated, unchanged=unchanged, deleted=deleted
+    )
 
 
-def _upsert(service: Any, calendar_id: str, event: Event) -> str:
+def _upsert(
+    service: Any,
+    calendar_id: str,
+    event: Event,
+    group: str,
+    year: str | None,
+) -> str:
     """Insert, patch, or backfill one event; identity migrates without orphans.
 
     The stable_id scheme is frozen (see Event.stable_id): lookups first match
@@ -79,7 +95,7 @@ def _upsert(service: Any, calendar_id: str, event: Event) -> str:
     identity — a re-uploaded file or shifted rows — and patches the new
     identity onto them instead of inserting duplicates.
     """
-    body = _event_body(event)
+    body = _event_body(event, group, year)
     current = _find_by_stable_id(service, calendar_id, event) or _find_by_content(
         service, calendar_id, event, body
     )
@@ -141,7 +157,53 @@ def _find_by_content(
     return None
 
 
-def _event_body(event: Event) -> dict[str, Any]:
+def _delete_stale(
+    service: Any,
+    calendar_id: str,
+    group: str,
+    year: str | None,
+    selected: list[Event],
+) -> int:
+    """Delete previously pushed group events missing from the wanted set.
+
+    Only events carrying our stable-id marker are touched, so user events
+    stay alone; the group query scopes the listing to this request and the
+    year check keeps other years. Runs after the upsert loop so re-upload
+    identity changes patch in place instead of delete-plus-insert.
+    """
+    wanted = {event.stable_id for event in selected}
+    deleted = 0
+    page_token: str | None = None
+    while True:
+        kwargs: dict[str, Any] = {
+            "calendarId": calendar_id,
+            "privateExtendedProperty": f"{GROUP_KEY}={group}",
+            "fields": "items(id,extendedProperties),nextPageToken",
+            "maxResults": 250,
+        }
+        if page_token is not None:
+            kwargs["pageToken"] = page_token
+        page = service.events().list(**kwargs).execute()
+        for item in page.get("items", []):
+            private = (item.get("extendedProperties") or {}).get("private", {})
+            stable_id = private.get(STABLE_ID_KEY)
+            if not stable_id:
+                continue
+            if year is not None and private.get(YEAR_KEY) not in (None, year):
+                continue
+            if stable_id in wanted:
+                continue
+            service.events().delete(
+                calendarId=calendar_id, eventId=item["id"]
+            ).execute()
+            logger.info("deleted stale %s", item["id"])
+            deleted += 1
+        page_token = page.get("nextPageToken")
+        if not page_token:
+            return deleted
+
+
+def _event_body(event: Event, group: str, year: str | None) -> dict[str, Any]:
     body: dict[str, Any] = {
         "summary": event.title,
         "start": {
@@ -156,6 +218,8 @@ def _event_body(event: Event) -> dict[str, Any]:
             "private": {
                 STABLE_ID_KEY: event.stable_id,
                 SOURCE_HASH_KEY: _source_hash(event),
+                GROUP_KEY: group,
+                YEAR_KEY: year if year is not None else event.year,
             }
         },
     }
