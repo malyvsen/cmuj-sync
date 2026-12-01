@@ -1,7 +1,7 @@
 [project]
 name = "cmuj-sources"
 version = "0.1.0"
-description = "Where CMUJ files come from: pinned source registry and cached download."
+description = "Where CMUJ files come from: pinned source registry and in-memory download."
 requires-python = ">=3.15"
 dependencies = ["pyyaml>=6.0"]
 

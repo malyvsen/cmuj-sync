@@ -5,6 +5,5 @@ __pycache__/
 .ruff_cache/
 .venv/
 *.py[codz]
-data/raw/
 credentials.json
 token.json
