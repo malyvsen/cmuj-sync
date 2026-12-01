@@ -11,8 +11,17 @@ from cmuj_sources import Source
 
 from cmuj_sync import cli as cli_module
 from cmuj_sync.cli import main
+from cmuj_sync.student_config import StudentConfig
 
 GROUPS = ("8A", "8B", "8C", "11A", "11B", "11C")
+
+
+def stub_student(monkeypatch, year, group, subgroup=None):
+    monkeypatch.setattr(
+        cli_module,
+        "load_student_config",
+        lambda: StudentConfig(year=year, group=group, interna_subgroup=subgroup),
+    )
 
 
 def rozpis_bytes():
@@ -189,7 +198,8 @@ def sources(base_url):
 
 def test_run_dry_run_aggregates_same_year_sources(monkeypatch, capsys, stub_url):
     monkeypatch.setattr(cli_module, "list_sources", lambda: sources(stub_url))
-    assert main(["run", "--year", "IV", "--group", "8A", "--dry-run"]) == 0
+    stub_student(monkeypatch, "IV", "8A")
+    assert main(["run", "--dry-run"]) == 0
     assert "would upsert 4 events for group 8A" in capsys.readouterr().out
 
 
@@ -197,7 +207,8 @@ def test_run_rejects_unknown_year(monkeypatch, capsys):
     monkeypatch.setattr(
         cli_module, "list_sources", lambda: sources("https://example.invalid")
     )
-    assert main(["run", "--year", "III", "--group", "8A"]) == 1
+    stub_student(monkeypatch, "III", "8A")
+    assert main(["run"]) == 1
     err = capsys.readouterr().err
     assert "unknown year 'III'" in err
     assert "IV" in err
@@ -207,7 +218,8 @@ def test_run_rejects_unknown_group(monkeypatch, capsys):
     monkeypatch.setattr(
         cli_module, "list_sources", lambda: sources("https://example.invalid")
     )
-    assert main(["run", "--year", "IV", "--group", "99"]) == 1
+    stub_student(monkeypatch, "IV", "99")
+    assert main(["run"]) == 1
     err = capsys.readouterr().err
     assert "unknown group '99'" in err
     assert "for year 'IV'" in err
@@ -260,14 +272,16 @@ def test_run_skips_non_covering_sources(monkeypatch, capsys):
         "PARSERS",
         {"rotation-matrix": fake_matrix, "neurology-rozpis": fake_rozpis},
     )
-    assert main(["run", "--year", "IV", "--group", "2C", "--dry-run"]) == 0
+    stub_student(monkeypatch, "IV", "2C")
+    assert main(["run", "--dry-run"]) == 0
     assert fetched == [matrix.url]
     assert "would upsert 1 events for group 2C" in capsys.readouterr().out
 
 
 def test_run_accepts_dean_parent_group(monkeypatch, capsys, stub_url):
     monkeypatch.setattr(cli_module, "list_sources", lambda: sources(stub_url))
-    assert main(["run", "--year", "IV", "--group", "8", "--dry-run"]) == 0
+    stub_student(monkeypatch, "IV", "8")
+    assert main(["run", "--dry-run"]) == 0
     assert "would upsert 0 events for group 8" in capsys.readouterr().out
 
 
@@ -277,7 +291,8 @@ def test_run_upserts_through_fake_service(monkeypatch, capsys, stub_url):
     service = FakeService(stored)
     monkeypatch.setattr(push_module, "get_service", lambda: service)
     monkeypatch.setattr(cli_module, "list_sources", lambda: sources(stub_url))
-    assert main(["run", "--year", "IV", "--group", "8A"]) == 0
+    stub_student(monkeypatch, "IV", "8A")
+    assert main(["run"]) == 0
     assert len(stored) == 4
     assert "inserted=4" in capsys.readouterr().out
     assert "calendarList.list" in service.calls
@@ -290,7 +305,8 @@ def test_run_explicit_calendar_id_bypasses_lookup(monkeypatch, capsys, stub_url)
     service = FakeService(stored)
     monkeypatch.setattr(push_module, "get_service", lambda: service)
     monkeypatch.setattr(cli_module, "list_sources", lambda: sources(stub_url))
-    assert main(["run", "--year", "IV", "--group", "8A", "--calendar-id", "foo"]) == 0
+    stub_student(monkeypatch, "IV", "8A")
+    assert main(["run", "--calendar-id", "foo"]) == 0
     assert len(stored) == 4
     assert "calendarList.list" not in service.calls
     assert service.calendar_inserts == []
@@ -305,7 +321,8 @@ def test_run_dry_run_without_id_makes_no_service_calls(monkeypatch, capsys, stub
 
     monkeypatch.setattr(push_module, "get_service", no_service)
     monkeypatch.setattr(cli_module, "list_sources", lambda: sources(stub_url))
-    assert main(["run", "--year", "IV", "--group", "8A", "--dry-run"]) == 0
+    stub_student(monkeypatch, "IV", "8A")
+    assert main(["run", "--dry-run"]) == 0
     assert "would upsert 4 events for group 8A" in capsys.readouterr().out
 
 
@@ -382,7 +399,8 @@ def test_run_suppresses_overlapped_matrix_placeholders(monkeypatch, capsys):
         "PARSERS",
         {"rotation-matrix": matrix_events, "neurology-rozpis": neuro_events},
     )
-    assert main(["run", "--year", "IV", "--group", "8A", "--dry-run"]) == 0
+    stub_student(monkeypatch, "IV", "8A")
+    assert main(["run", "--dry-run"]) == 0
     assert "would upsert 3 events for group 8A" in capsys.readouterr().out
 
 
@@ -405,9 +423,10 @@ def test_run_interna_without_flag_fails_before_fetch(monkeypatch, capsys):
         raise AssertionError("missing flag must fail before any fetch")
 
     monkeypatch.setattr(cli_module, "fetch_url", no_fetch)
-    assert main(["run", "--year", "IV", "--group", "8A", "--dry-run"]) == 1
+    stub_student(monkeypatch, "IV", "8A")
+    assert main(["run", "--dry-run"]) == 1
     err = capsys.readouterr().err
-    assert "--interna-subgroup" in err
+    assert "interna_subgroup" in err
     assert "interna-iv" in err
     assert "8A" in err
 
@@ -443,21 +462,8 @@ def test_run_interna_with_flag_parses_only_that_podgrupa(monkeypatch, capsys):
         ]
 
     monkeypatch.setattr(cli_module, "parse_interna", fake_interna)
-    assert (
-        main(
-            [
-                "run",
-                "--year",
-                "IV",
-                "--group",
-                "8A",
-                "--interna-subgroup",
-                "8.1.1",
-                "--dry-run",
-            ]
-        )
-        == 0
-    )
+    stub_student(monkeypatch, "IV", "8A", "8.1.1")
+    assert main(["run", "--dry-run"]) == 0
     assert "would upsert 2 events for group 8A" in capsys.readouterr().out
 
 
@@ -473,19 +479,6 @@ def test_run_interna_subgroup_with_wrong_dean_fails(monkeypatch, capsys):
     )
     monkeypatch.setattr(cli_module, "list_sources", lambda: [dean_two])
     monkeypatch.setattr(cli_module, "fetch_url", lambda url: b"data")
-    assert (
-        main(
-            [
-                "run",
-                "--year",
-                "IV",
-                "--group",
-                "2C",
-                "--interna-subgroup",
-                "8.1.1",
-                "--dry-run",
-            ]
-        )
-        == 1
-    )
+    stub_student(monkeypatch, "IV", "2C", "8.1.1")
+    assert main(["run", "--dry-run"]) == 1
     assert "8.1.1" in capsys.readouterr().err

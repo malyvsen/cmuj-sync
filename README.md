@@ -9,8 +9,12 @@ One-way only: edits in Google Calendar never flow back.
 ## Use
 
 ```sh
-cmuj-sync run --year IV --group 8A --dry-run
-cmuj-sync run --year IV --group 8A
+cat .state/student.yaml
+# year: IV
+# group: 8A
+# interna_subgroup: 8.1.1  # omit when no covering Interna source
+cmuj-sync run --dry-run
+cmuj-sync run
 ```
 
 ## Google Calendar setup
