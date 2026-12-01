@@ -10,7 +10,14 @@ from urllib.parse import urlsplit
 
 import yaml
 
-SourceKind = Literal["master-index", "rotation-matrix", "neurology-rozpis", "kalendarz"]
+SourceKind = Literal[
+    "master-index",
+    "rotation-matrix",
+    "neurology-rozpis",
+    "kalendarz",
+    "interna",
+    "chirurgia",
+]
 
 REGISTRY_FILENAME = "sources.yaml"
 KINDS: tuple[str, ...] = get_args(SourceKind)
@@ -107,11 +114,13 @@ def _parse_entry(entry: Any) -> Source:
         raise ValueError(f"source {key!r} has unknown kind: {kind!r}")
     _check_url(key, url)
     groups = _str_list(entry, key, "groups")
-    if kind == "neurology-rozpis" and not groups:
+    if kind in ("neurology-rozpis", "interna", "chirurgia") and not groups:
         raise ValueError(f"source {key!r} must record its authoritative group set")
     note = _optional_str(entry, key, "note")
     year = _optional_str(entry, key, "year")
-    if kind in ("neurology-rozpis", "rotation-matrix") and not year:
+    if kind in ("neurology-rozpis", "rotation-matrix", "interna", "chirurgia") and (
+        not year
+    ):
         raise ValueError(f"source {key!r} must record its study year")
     subject = _optional_str(entry, key, "subject")
     current = _optional_bool(entry, key, "current", False)

@@ -30,6 +30,38 @@ def test_default_registry_pins_expected_sources():
     assert by_key["year-IV-2026-2027"].current is True
     assert by_key["kalendarz-2026-2027-5day"].current is False
     assert by_key["year-IV-2026-2027"].subject == ""
+    sem1 = by_key["interna-iv-sem1"]
+    assert sem1.url.endswith("IV-rok_2026-2027-Interna_I-sem.pdf")
+    assert sem1.year == "IV"
+    assert sem1.subject == "Choroby wewnętrzne"
+    assert sem1.current is True
+    assert sem1.groups == ("1", "2", "3", "4", "5", "6", "7", "8")
+    assert sem1.teaching_system == "four_day"
+    assert sem1.subject_codes["KChSN"] == "Klinika Chorób Serca i Naczyń"
+    sem2 = by_key["interna-iv-sem2"]
+    assert sem2.url.endswith("IV-rok_2026-2027-Interna_II-sem.pdf")
+    assert sem2.groups == ("7", "8", "9", "10", "11", "12", "13", "14")
+    assert sem2.current is True
+    chirurgia = by_key["chirurgia-iv"]
+    assert "Chirurgia_IV_2026" in chirurgia.url
+    assert chirurgia.groups == (
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "10",
+        "11",
+        "12",
+        "13",
+        "14",
+    )
+    assert chirurgia.year == "IV"
+    assert chirurgia.current is True
 
 
 def test_all_urls_are_https_or_repo_relative_files():
@@ -106,6 +138,32 @@ def test_study_year_required_for_parsed_sources(tmp_path):
     )
     with pytest.raises(ValueError, match="study year"):
         list_sources(path)
+
+
+def test_study_year_and_groups_required_for_interna_and_chirurgia(tmp_path):
+    for kind in ("interna", "chirurgia"):
+        missing_year = write_registry(
+            tmp_path,
+            "sources:\n"
+            "  - key: x\n"
+            "    url: https://example.test/x.pdf\n"
+            f"    kind: {kind}\n"
+            '    academic_year: "2026/2027"\n'
+            '    groups: ["1"]\n',
+        )
+        with pytest.raises(ValueError, match="study year"):
+            list_sources(missing_year)
+        missing_groups = write_registry(
+            tmp_path,
+            "sources:\n"
+            "  - key: x\n"
+            f"    url: https://example.test/x.pdf\n"
+            f"    kind: {kind}\n"
+            '    academic_year: "2026/2027"\n'
+            '    year: "IV"\n',
+        )
+        with pytest.raises(ValueError, match="group set"):
+            list_sources(missing_groups)
 
 
 def test_rejects_non_http_url(tmp_path):
