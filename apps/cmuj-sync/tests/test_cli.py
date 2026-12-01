@@ -16,11 +16,13 @@ from cmuj_sync.student_config import StudentConfig
 GROUPS = ("8A", "8B", "8C", "11A", "11B", "11C")
 
 
-def stub_student(monkeypatch, year, group, subgroup=None):
+def stub_student(monkeypatch, year, group, interna_subgroup=None):
     monkeypatch.setattr(
         cli_module,
         "load_student_config",
-        lambda: StudentConfig(year=year, group=group, interna_subgroup=subgroup),
+        lambda path=None: StudentConfig(
+            year=year, group=group, interna_subgroup=interna_subgroup
+        ),
     )
 
 
@@ -416,11 +418,11 @@ def interna_source():
     )
 
 
-def test_run_interna_without_flag_fails_before_fetch(monkeypatch, capsys):
+def test_run_interna_without_subgroup_fails_before_fetch(monkeypatch, capsys):
     monkeypatch.setattr(cli_module, "list_sources", lambda: [interna_source()])
 
     def no_fetch(url):
-        raise AssertionError("missing flag must fail before any fetch")
+        raise AssertionError("missing subgroup must fail before any fetch")
 
     monkeypatch.setattr(cli_module, "fetch_url", no_fetch)
     stub_student(monkeypatch, "IV", "8A")
@@ -431,7 +433,7 @@ def test_run_interna_without_flag_fails_before_fetch(monkeypatch, capsys):
     assert "8A" in err
 
 
-def test_run_interna_with_flag_parses_only_that_podgrupa(monkeypatch, capsys):
+def test_run_interna_with_subgroup_parses_only_that_podgrupa(monkeypatch, capsys):
     source = interna_source()
     monkeypatch.setattr(cli_module, "list_sources", lambda: [source])
     monkeypatch.setattr(cli_module, "fetch_url", lambda url: b"data")

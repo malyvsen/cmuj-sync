@@ -47,16 +47,8 @@ def load_student_config(path: Path | None = None) -> StudentConfig:
     unknown = set(data) - {"year", "group", "interna_subgroup"}
     if unknown:
         raise ValueError(f"invalid {resolved}: unknown keys: {sorted(unknown)}")
-    year = data.get("year")
-    if not isinstance(year, str) or not year.strip():
-        raise ValueError(
-            f"invalid {resolved}: 'year' must be a non-blank string: {year!r}"
-        )
-    group = data.get("group")
-    if not isinstance(group, str) or not group.strip():
-        raise ValueError(
-            f"invalid {resolved}: 'group' must be a non-blank string: {group!r}"
-        )
+    year = _required_field(data, resolved, "year")
+    group = _required_field(data, resolved, "group")
     raw_subgroup = data.get("interna_subgroup")
     if raw_subgroup is None:
         return StudentConfig(year=year, group=group, interna_subgroup=None)
@@ -66,6 +58,16 @@ def load_student_config(path: Path | None = None) -> StudentConfig:
             f"or omitted: {raw_subgroup!r}"
         )
     return StudentConfig(year=year, group=group, interna_subgroup=raw_subgroup)
+
+
+def _required_field(data: dict[Any, Any], path: Path, field: str) -> str:
+    """One required non-blank string field, failing fast with the file path."""
+    value = data.get(field)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(
+            f"invalid {path}: {field!r} must be a non-blank string: {value!r}"
+        )
+    return value
 
 
 def _state_dir() -> Path:

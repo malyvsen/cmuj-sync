@@ -8,11 +8,15 @@ One-way only: edits in Google Calendar never flow back.
 
 ## Use
 
+Put your identity in `.state/student.yaml`:
+
+```yaml
+year: IV
+group: 8A
+interna_subgroup: 8.1.1  # omit when no covering Interna source
+```
+
 ```sh
-cat .state/student.yaml
-# year: IV
-# group: 8A
-# interna_subgroup: 8.1.1  # omit when no covering Interna source
 cmuj-sync run --dry-run
 cmuj-sync run
 ```

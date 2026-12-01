@@ -109,7 +109,7 @@ def _resolve_sources(year: str) -> list[Source]:
 
 
 def _require_interna_subgroup(
-    covering: list[Source], group: str, subgroup_arg: str | None
+    covering: list[Source], group: str, interna_subgroup: str | None
 ) -> str | None:
     """One tracked Podgrupa for covering Interna sources, failing fast without it.
 
@@ -122,26 +122,26 @@ def _require_interna_subgroup(
     interna = [source for source in covering if source.kind == "interna"]
     if not interna:
         return None
-    if subgroup_arg is None:
+    if interna_subgroup is None:
         keys = ", ".join(source.key for source in interna)
         raise ValueError(
             f"interna source {keys} covers group {group!r}: "
             "set 'interna_subgroup: N.N.N' in .state/student.yaml "
             "(e.g. 2.2.2) to select one Podgrupa"
         )
-    if not SUBGROUP_PATTERN.match(subgroup_arg):
+    if not SUBGROUP_PATTERN.match(interna_subgroup):
         raise ValueError(
-            f"invalid 'interna_subgroup' {subgroup_arg!r} in .state/student.yaml: "
+            f"invalid 'interna_subgroup' {interna_subgroup!r} in .state/student.yaml: "
             "expected N.N.N (e.g. 2.2.2)"
         )
-    dean = subgroup_arg.split(".")[0]
+    dean = interna_subgroup.split(".")[0]
     if not matches_group(dean, group):
         raise ValueError(
-            f"'interna_subgroup' {subgroup_arg!r} in .state/student.yaml "
+            f"'interna_subgroup' {interna_subgroup!r} in .state/student.yaml "
             f"does not cover group {group!r}: "
             f"dean {dean!r} matches no requested group"
         )
-    return subgroup_arg
+    return interna_subgroup
 
 
 def _parse_source(

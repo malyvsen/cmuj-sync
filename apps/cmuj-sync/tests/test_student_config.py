@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import pytest
@@ -13,20 +14,20 @@ def write_config(path: Path, data) -> Path:
 
 def test_missing_file_names_expected_path(tmp_path):
     missing = tmp_path / "student.yaml"
-    with pytest.raises(FileNotFoundError, match=str(missing)):
+    with pytest.raises(FileNotFoundError, match=re.escape(str(missing))):
         load_student_config(missing)
 
 
 def test_invalid_yaml(tmp_path):
     path = tmp_path / "student.yaml"
     path.write_text("year: [unclosed\n", encoding="utf-8")
-    with pytest.raises(ValueError, match=str(path)):
+    with pytest.raises(ValueError, match=re.escape(str(path))):
         load_student_config(path)
 
 
 def test_non_mapping_root(tmp_path):
     path = write_config(tmp_path / "student.yaml", ["IV"])
-    with pytest.raises(ValueError, match=str(path)):
+    with pytest.raises(ValueError, match=re.escape(str(path))):
         load_student_config(path)
 
 
@@ -45,7 +46,7 @@ def test_bad_year_group(tmp_path, field, case):
     else:
         valid[field] = 8
     write_config(path, valid)
-    with pytest.raises(ValueError, match=f"{path}.*{field}"):
+    with pytest.raises(ValueError, match=rf"{re.escape(str(path))}.*{field}"):
         load_student_config(path)
 
 
@@ -53,7 +54,7 @@ def test_unknown_keys_rejected(tmp_path):
     path = write_config(
         tmp_path / "student.yaml", {"year": "IV", "group": "8A", "nope": 1}
     )
-    with pytest.raises(ValueError, match=str(path)):
+    with pytest.raises(ValueError, match=re.escape(str(path))):
         load_student_config(path)
 
 
