@@ -25,7 +25,9 @@ def get_service() -> Any:
     token_path = directory / TOKEN_FILENAME
     credentials: Credentials | None = None
     if token_path.exists():
-        loaded = Credentials.from_authorized_user_file(str(token_path), None)
+        # Load with the file's own scopes so a token minted for the old
+        # narrow scope fails the check below and triggers re-auth.
+        loaded = Credentials.from_authorized_user_file(str(token_path))
         if loaded.has_scopes([CALENDAR_SCOPE]):
             credentials = loaded
     if credentials is not None and credentials.valid:

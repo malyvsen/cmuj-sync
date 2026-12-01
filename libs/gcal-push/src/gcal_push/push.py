@@ -59,9 +59,9 @@ def push(
 
     Pushed events are tagged with the requested group and year (rather than
     each event's own dean-collapsed group) so a later push for the same
-    request can list and delete exactly its own orphans. A `None` calendar id
-    resolves to the auto-managed `CMUJ` calendar; an explicit id is used
-    verbatim with no lookup.
+    request can list and delete exactly its own orphans. A ``None`` calendar
+    id resolves to the auto-managed ``CMUJ`` calendar; an explicit id is
+    used verbatim with no lookup.
     """
     selected = [event for event in events if matches_group(event.group, group)]
     if dry_run:
