@@ -54,20 +54,61 @@ class FakeRequest:
 class FakeService:
     """Stand-in Calendar client recording inserts keyed by stable id."""
 
-    def __init__(self, stored):
+    def __init__(self, stored, calendar_pages=None):
         self._stored = stored
+        self.calendar_pages: list[list[dict]] = (
+            calendar_pages
+            if calendar_pages is not None
+            else [[{"id": "cmuj-id", "summary": "CMUJ"}]]
+        )
+        self.calls: list[str] = []
+        self.calendar_inserts: list[dict] = []
+        self.used_calendar_ids: list[str] = []
 
     def events(self):
-        return self._Events(self._stored)
+        return self._Events(self)
+
+    def calendarList(self):
+        service = self
+
+        class _List:
+            def list(self, maxResults=250, fields=None, pageToken=None):
+                service.calls.append("calendarList.list")
+                index = int(pageToken) if pageToken else 0
+                items = (
+                    service.calendar_pages[index]
+                    if index < len(service.calendar_pages)
+                    else []
+                )
+                result: dict = {"items": items}
+                if index + 1 < len(service.calendar_pages):
+                    result["nextPageToken"] = str(index + 1)
+                return FakeRequest(result)
+
+        return _List()
+
+    def calendars(self):
+        service = self
+
+        class _Calendars:
+            def insert(self, body):
+                service.calls.append("calendars.insert")
+                service.calendar_inserts.append(body)
+                return FakeRequest({"id": "cal-1", **body})
+
+        return _Calendars()
 
     class _Events:
-        def __init__(self, stored):
-            self._stored = stored
+        def __init__(self, service):
+            self._service = service
+            self._stored = service._stored
 
         def list(self, calendarId, **kwargs):
+            self._service.used_calendar_ids.append(calendarId)
             return FakeRequest({"items": []})
 
         def insert(self, calendarId, body):
+            self._service.used_calendar_ids.append(calendarId)
             self._stored[body["extendedProperties"]["private"]["cmujStableId"]] = body
             return FakeRequest({"id": "x"})
 
@@ -233,11 +274,39 @@ def test_run_accepts_dean_parent_group(monkeypatch, capsys, stub_url):
 def test_run_upserts_through_fake_service(monkeypatch, capsys, stub_url):
     push_module = importlib.import_module("gcal_push.push")
     stored = {}
-    monkeypatch.setattr(push_module, "get_service", lambda: FakeService(stored))
+    service = FakeService(stored)
+    monkeypatch.setattr(push_module, "get_service", lambda: service)
     monkeypatch.setattr(cli_module, "list_sources", lambda: sources(stub_url))
     assert main(["run", "--year", "IV", "--group", "8A"]) == 0
     assert len(stored) == 4
     assert "inserted=4" in capsys.readouterr().out
+    assert "calendarList.list" in service.calls
+    assert set(service.used_calendar_ids) == {"cmuj-id"}
+
+
+def test_run_explicit_calendar_id_bypasses_lookup(monkeypatch, capsys, stub_url):
+    push_module = importlib.import_module("gcal_push.push")
+    stored = {}
+    service = FakeService(stored)
+    monkeypatch.setattr(push_module, "get_service", lambda: service)
+    monkeypatch.setattr(cli_module, "list_sources", lambda: sources(stub_url))
+    assert main(["run", "--year", "IV", "--group", "8A", "--calendar-id", "foo"]) == 0
+    assert len(stored) == 4
+    assert "calendarList.list" not in service.calls
+    assert service.calendar_inserts == []
+    assert set(service.used_calendar_ids) == {"foo"}
+
+
+def test_run_dry_run_without_id_makes_no_service_calls(monkeypatch, capsys, stub_url):
+    push_module = importlib.import_module("gcal_push.push")
+
+    def no_service():
+        raise AssertionError("dry-run must not authenticate")
+
+    monkeypatch.setattr(push_module, "get_service", no_service)
+    monkeypatch.setattr(cli_module, "list_sources", lambda: sources(stub_url))
+    assert main(["run", "--year", "IV", "--group", "8A", "--dry-run"]) == 0
+    assert "would upsert 4 events for group 8A" in capsys.readouterr().out
 
 
 def test_run_suppresses_overlapped_matrix_placeholders(monkeypatch, capsys):

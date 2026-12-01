@@ -35,7 +35,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run_parser.add_argument("--year", required=True)
     run_parser.add_argument("--group", required=True)
-    run_parser.add_argument("--calendar-id", default="primary")
+    run_parser.add_argument(
+        "--calendar-id",
+        default=None,
+        help="override the auto-managed CMUJ calendar",
+    )
     run_parser.add_argument("--dry-run", action="store_true")
     run_parser.add_argument("--interna-subgroup", default=None)
     run_parser.set_defaults(func=run)

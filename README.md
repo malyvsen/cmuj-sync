@@ -15,7 +15,7 @@ cmuj-sync run --year IV --group 8A
 
 ## Google Calendar setup
 
-Pushing needs a Google Cloud project with the Calendar API enabled and a Desktop-app OAuth client whose JSON is saved as `.state/credentials.json` in the repo root (the `token.json` created on first run lives next to it; both stay local via `.gitignore`). The app stays in testing mode, so add your Google account under test users in the Cloud Console. Only the `calendar.events` scope is requested.
+Pushing needs a Google Cloud project with the Calendar API enabled and a Desktop-app OAuth client whose JSON is saved as `.state/credentials.json` in the repo root (the `token.json` created on first run lives next to it; both stay local via `.gitignore`). The app stays in testing mode, so add your Google account under test users in the Cloud Console. Runs use (and create if needed) a `CMUJ` calendar by default; `--calendar-id` overrides it. The full `calendar` scope is requested, so existing users re-auth once on next run.
 
 ## Local schedule files
 
