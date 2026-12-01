@@ -46,6 +46,11 @@ DEFAULT_SYSTEM: TeachingSystem = "five_day"
 DEFAULT_AFTERNOON_HOURS = (14, 30, 16, 45)
 DEFAULT_LECTURE_HOURS = (14, 30, 16, 0)
 
+# Morning-block starts differing from the shared block start, per the page-0
+# matrix footnote ("za wyjątkiem zajęć z Medycyny rodzinnej od godz. 7.30...").
+# Ends stay at the shared block end: the matrix gives no per-unit end times.
+SUBJECT_START_OVERRIDES: dict[str, tuple[int, int]] = {"Medycyna rodzinna": (7, 30)}
+
 SUBJECT_CODES = {
     "Neu": "Neurologia",
     "LAR": "Laryngologia",
@@ -570,20 +575,16 @@ def _block_events(
 ) -> list[Event]:
     """One block event per teaching date; `code` refines the description."""
     detail = f"kod {code}; " if code else ""
-    # Medycyna rodzinna starts at 7:30 per the page-0 matrix footnote
-    # ("za wyjątkiem zajęć z Medycyny rodzinnej od godz. 7.30..."): the unit's
-    # exact end times are not in the matrix, so the end stays at the shared
-    # block end and only the start moves.
-    if subject == "Medycyna rodzinna":
-        start_hour, start_minute = 7, 30
-        end_hour, end_minute = hours[2], hours[3]
-        description = (
-            f"Tydzień dydaktyczny {week}; {detail}{source.key}; "
-            "start 7:30 per matrix footnote"
-        )
-    else:
-        start_hour, start_minute, end_hour, end_minute = hours
-        description = f"Tydzień dydaktyczny {week}; {detail}{source.key}"
+    start_hour, start_minute = SUBJECT_START_OVERRIDES.get(
+        subject, (hours[0], hours[1])
+    )
+    end_hour, end_minute = hours[2], hours[3]
+    footnote = (
+        f"; start {start_hour}:{start_minute:02d} per matrix footnote"
+        if subject in SUBJECT_START_OVERRIDES
+        else ""
+    )
+    description = f"Tydzień dydaktyczny {week}; {detail}{source.key}{footnote}"
     return [
         _event_on_day(
             source,

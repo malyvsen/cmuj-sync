@@ -80,6 +80,15 @@ class _TeachingHalf:
     label: str
 
 
+@dataclass(frozen=True)
+class _TableResult:
+    """Events plus file-level groups observed in one week table."""
+
+    events: list[Event]
+    dean_groups: set[str]
+    subgroups: set[str]
+
+
 def parse_interna(
     data: bytes, source: Source, subgroup: str | None = None
 ) -> list[Event]:
@@ -89,7 +98,8 @@ def parse_interna(
     information beyond the unit code itself, so they are not parsed: every
     non-empty half-week cell emits its unit for the collapsed dean group.
     When `subgroup` names one Podgrupa (e.g. ``2.2.2``), only that row's
-    half-week cells emit; whole-dean seminar cells always emit.
+    half-week cells emit; whole-dean seminar cells always emit. When omitted,
+    every Podgrupa's cells emit.
     """
     config = _resolve_config(source)
     calendar = load_default_calendar(source.academic_year)
@@ -113,7 +123,7 @@ def parse_interna(
                     f"source {source.key!r} page {page_number}: no Interna week table"
                 )
             for table_number, table in enumerate(tables):
-                table_events, table_groups, table_subgroups = _table_events(
+                result = _table_events(
                     table.extract(),
                     page_number,
                     table_number,
@@ -124,9 +134,9 @@ def parse_interna(
                     locations,
                     subgroup,
                 )
-                events.extend(table_events)
-                file_groups |= table_groups
-                file_subgroups |= table_subgroups
+                events.extend(result.events)
+                file_groups |= result.dean_groups
+                file_subgroups |= result.subgroups
         check_file_groups(source, file_groups, "file dean groups")
         if subgroup is not None and subgroup not in file_subgroups:
             raise ValueError(
@@ -225,8 +235,8 @@ def _table_events(
     offset: int,
     locations: dict[str, str],
     subgroup: str | None = None,
-) -> tuple[list[Event], set[str], set[str]]:
-    """Events plus dean groups plus podgrupy from one week table."""
+) -> _TableResult:
+    """Events plus file-level groups observed in one week table."""
     header = _week_header_row(rows, page, table, source)
     halves = _teaching_halves(rows[header], header, page, table, source, offset)
     subject = source.subject or DEFAULT_SUBJECT
@@ -314,7 +324,7 @@ def _table_events(
                     locations,
                 )
             )
-    return events, file_groups, file_subgroups
+    return _TableResult(events, file_groups, file_subgroups)
 
 
 def _week_header_row(
