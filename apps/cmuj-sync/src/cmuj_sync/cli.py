@@ -62,15 +62,17 @@ def run(args: argparse.Namespace) -> int:
             f"expected one of {known_display}"
         )
     events: list[Event] = []
-    subgroup = _require_interna_subgroup(covering, args)
+    interna_subgroup = _require_interna_subgroup(
+        covering, args.group, args.interna_subgroup
+    )
     for source in covering:
         data = fetch_url(source.url)
-        if source.kind == "interna":
-            events.extend(parse_interna(data, source, subgroup=subgroup))
-        else:
-            events.extend(PARSERS[source.kind](data, source))
+        events.extend(_parse_source(source, data, interna_subgroup))
     selected = [event for event in events if matches_group(event.group, args.group)]
-    selected = _drop_overlapped_matrix_placeholders(selected, covering)
+    matrix_urls = {
+        source.url for source in covering if source.kind == "rotation-matrix"
+    }
+    selected = _drop_overlapped_matrix_placeholders(selected, matrix_urls)
     summary = push(
         selected,
         calendar_id=args.calendar_id,
@@ -103,7 +105,7 @@ def _resolve_sources(year: str) -> list[Source]:
 
 
 def _require_interna_subgroup(
-    covering: list[Source], args: argparse.Namespace
+    covering: list[Source], group: str, subgroup_arg: str | None
 ) -> str | None:
     """One tracked Podgrupa for covering Interna sources, failing fast without it.
 
@@ -116,24 +118,35 @@ def _require_interna_subgroup(
     interna = [source for source in covering if source.kind == "interna"]
     if not interna:
         return None
-    subgroup = args.interna_subgroup
-    if subgroup is None:
+    if subgroup_arg is None:
         keys = ", ".join(source.key for source in interna)
         raise ValueError(
-            f"interna source {keys} covers group {args.group!r}: "
+            f"interna source {keys} covers group {group!r}: "
             "pass --interna-subgroup N.N.N (e.g. 2.2.2) to select one Podgrupa"
         )
-    if not SUBGROUP_PATTERN.match(subgroup):
+    if not SUBGROUP_PATTERN.match(subgroup_arg):
         raise ValueError(
-            f"invalid --interna-subgroup {subgroup!r}: expected N.N.N (e.g. 2.2.2)"
+            f"invalid --interna-subgroup {subgroup_arg!r}: expected N.N.N (e.g. 2.2.2)"
         )
-    dean = subgroup.split(".")[0]
-    if not matches_group(dean, args.group):
+    dean = subgroup_arg.split(".")[0]
+    if not matches_group(dean, group):
         raise ValueError(
-            f"--interna-subgroup {subgroup!r} does not cover group {args.group!r}: "
+            f"--interna-subgroup {subgroup_arg!r} does not cover group {group!r}: "
             f"dean {dean!r} matches no requested group"
         )
-    return subgroup
+    return subgroup_arg
+
+
+def _parse_source(
+    source: Source, data: bytes, interna_subgroup: str | None
+) -> list[Event]:
+    """Events for one source; only Interna narrows by tracked Podgrupa."""
+    if source.kind == "interna":
+        assert interna_subgroup is not None, (
+            f"interna source {source.key!r} parsed without --interna-subgroup"
+        )
+        return parse_interna(data, source, subgroup=interna_subgroup)
+    return PARSERS[source.kind](data, source)
 
 
 def _covers_group(source: Source, group: str) -> bool:
@@ -152,7 +165,7 @@ def _covers_group(source: Source, group: str) -> bool:
 
 
 def _drop_overlapped_matrix_placeholders(
-    selected: list[Event], covering: list[Source]
+    events: list[Event], matrix_urls: set[str]
 ) -> list[Event]:
     """Drop matrix placeholders overlapped in time by a detail override.
 
@@ -162,22 +175,21 @@ def _drop_overlapped_matrix_placeholders(
     (Interna/Chirurgia 8:00-13:30) overlaps both go. Non-overlapping matrix
     blocks (afternoon sessions, Monday e-learning) never overlap and survive.
     """
-    kinds = {source.url: source.kind for source in covering}
     overrides = [
-        event
-        for event in selected
-        if kinds.get(event.source_ref.url) != "rotation-matrix"
+        (event.start, event.end)
+        for event in events
+        if event.source_ref.url not in matrix_urls
     ]
     if not overrides:
-        return selected
+        return events
     kept: list[Event] = []
-    for event in selected:
-        if kinds.get(event.source_ref.url) != "rotation-matrix":
+    for event in events:
+        if event.source_ref.url not in matrix_urls:
             kept.append(event)
             continue
         if any(
-            event.start < override.end and override.start < event.end
-            for override in overrides
+            event.start < override_end and override_start < event.end
+            for override_start, override_end in overrides
         ):
             logger.info(
                 "dropping overlapped matrix placeholder %s (%s)",

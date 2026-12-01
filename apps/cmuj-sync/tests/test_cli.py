@@ -373,7 +373,6 @@ def test_run_interna_with_flag_parses_only_that_podgrupa(monkeypatch, capsys):
             ),
         ]
 
-    monkeypatch.setattr(cli_module, "PARSERS", {"interna": fake_interna})
     monkeypatch.setattr(cli_module, "parse_interna", fake_interna)
     assert (
         main(
