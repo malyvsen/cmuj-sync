@@ -12,6 +12,12 @@ from zoneinfo import ZoneInfo
 
 WARSAW_TZ = ZoneInfo("Europe/Warsaw")
 
+
+def warsaw_now() -> datetime:
+    """Current Warsaw time, the reference clock for sync decisions."""
+    return datetime.now(WARSAW_TZ)
+
+
 TeachingSystem = Literal["five_day", "four_day"]
 TeachingCalendar = Mapping[tuple[TeachingSystem, int], Sequence[date]]
 
@@ -79,6 +85,10 @@ class Event:
             )
         )
         return hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+    def is_current(self, now: datetime) -> bool:
+        """Whether the event has not ended yet; ongoing events count as current."""
+        return self.end > now
 
     def __lt__(self, other: object) -> bool:
         if not isinstance(other, Event):

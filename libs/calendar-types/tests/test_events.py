@@ -2,7 +2,7 @@ from datetime import datetime
 
 import pytest
 
-from calendar_types import WARSAW_TZ, Event, SourceRef
+from calendar_types import WARSAW_TZ, Event, SourceRef, warsaw_now
 
 
 def make_event(
@@ -85,6 +85,18 @@ def test_events_with_same_start_order_deterministically():
     first = make_event(end=datetime(2026, 10, 2, 10, 0, tzinfo=WARSAW_TZ))
     second = make_event(end=datetime(2026, 10, 2, 11, 0, tzinfo=WARSAW_TZ))
     assert sorted([second, first]) == [first, second]
+
+
+def test_is_current_keeps_ongoing_but_not_ended():
+    event = make_event()
+    assert event.is_current(event.start)
+    assert event.is_current(datetime(2026, 10, 2, 9, 0, tzinfo=WARSAW_TZ))
+    assert not event.is_current(event.end)
+    assert not event.is_current(datetime(2026, 10, 3, 12, 0, tzinfo=WARSAW_TZ))
+
+
+def test_warsaw_now_returns_warsaw_time():
+    assert warsaw_now().tzinfo is WARSAW_TZ
 
 
 def test_naive_datetimes_rejected():

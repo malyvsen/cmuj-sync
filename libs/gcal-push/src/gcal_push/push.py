@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time
 from typing import Any
 
-from calendar_types import WARSAW_TZ, Event
+from calendar_types import WARSAW_TZ, Event, warsaw_now
 
 from .auth import get_service
 
@@ -73,7 +73,7 @@ def push(
     selected = [
         event
         for event in events
-        if matches_group(event.group, group) and event.end > current
+        if matches_group(event.group, group) and event.is_current(current)
     ]
     if dry_run:
         for event in selected:
@@ -125,7 +125,7 @@ def ensure_calendar(service: Any, name: str = DEFAULT_CALENDAR_NAME) -> str:
 def _resolve_now(now: datetime | None) -> datetime:
     """Real Warsaw clock by default; tests pin it with a tz-aware value."""
     if now is None:
-        return datetime.now(WARSAW_TZ)
+        return warsaw_now()
     if now.tzinfo is None or now.utcoffset() is None:
         raise ValueError("now must be timezone-aware")
     return now

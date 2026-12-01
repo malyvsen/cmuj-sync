@@ -5,9 +5,8 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
-from datetime import datetime
 
-from calendar_types import WARSAW_TZ, Event
+from calendar_types import Event, warsaw_now
 from cmuj_sources import FetchError, Source, fetch_url, list_sources
 from gcal_push import matches_group, push
 from schedule_parse import PARSERS, parse_interna
@@ -46,11 +45,6 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _now() -> datetime:
-    """Current Warsaw time, as its own function so tests can pin the clock."""
-    return datetime.now(WARSAW_TZ)
-
-
 def run(args: argparse.Namespace) -> int:
     config = load_student_config()
     sources = _resolve_sources(config.year)
@@ -83,7 +77,7 @@ def run(args: argparse.Namespace) -> int:
         source.url for source in covering if source.kind == "rotation-matrix"
     }
     selected = _drop_overlapped_matrix_placeholders(selected, matrix_urls)
-    now = _now()
+    now = warsaw_now()
     summary = push(
         selected,
         calendar_id=args.calendar_id,
@@ -93,9 +87,8 @@ def run(args: argparse.Namespace) -> int:
         now=now,
     )
     if args.dry_run:
-        # Same present-and-future rule as push: past events stay untouched.
-        future = sum(1 for event in selected if event.end > now)
-        print(f"would upsert {future} events for group {config.group}")
+        current = sum(1 for event in selected if event.is_current(now))
+        print(f"would upsert {current} events for group {config.group}")
     else:
         print(
             f"inserted={summary.inserted} "

@@ -18,6 +18,11 @@ GROUPS = ("8A", "8B", "8C", "11A", "11B", "11C")
 FIXED_NOW = datetime(2026, 9, 1, 12, 0, tzinfo=WARSAW_TZ)
 
 
+@pytest.fixture(autouse=True)
+def pinned_now(monkeypatch):
+    monkeypatch.setattr(cli_module, "warsaw_now", lambda: FIXED_NOW)
+
+
 def stub_student(monkeypatch, year, group, interna_subgroup=None):
     monkeypatch.setattr(
         cli_module,
@@ -203,7 +208,6 @@ def sources(base_url):
 def test_run_dry_run_aggregates_same_year_sources(monkeypatch, capsys, stub_url):
     monkeypatch.setattr(cli_module, "list_sources", lambda: sources(stub_url))
     stub_student(monkeypatch, "IV", "8A")
-    monkeypatch.setattr(cli_module, "_now", lambda: FIXED_NOW)
     assert main(["run", "--dry-run"]) == 0
     assert "would upsert 4 events for group 8A" in capsys.readouterr().out
 
@@ -278,7 +282,6 @@ def test_run_skips_non_covering_sources(monkeypatch, capsys):
         {"rotation-matrix": fake_matrix, "neurology-rozpis": fake_rozpis},
     )
     stub_student(monkeypatch, "IV", "2C")
-    monkeypatch.setattr(cli_module, "_now", lambda: FIXED_NOW)
     assert main(["run", "--dry-run"]) == 0
     assert fetched == [matrix.url]
     assert "would upsert 1 events for group 2C" in capsys.readouterr().out
@@ -287,7 +290,6 @@ def test_run_skips_non_covering_sources(monkeypatch, capsys):
 def test_run_accepts_dean_parent_group(monkeypatch, capsys, stub_url):
     monkeypatch.setattr(cli_module, "list_sources", lambda: sources(stub_url))
     stub_student(monkeypatch, "IV", "8")
-    monkeypatch.setattr(cli_module, "_now", lambda: FIXED_NOW)
     assert main(["run", "--dry-run"]) == 0
     assert "would upsert 0 events for group 8" in capsys.readouterr().out
 
@@ -299,7 +301,6 @@ def test_run_upserts_through_fake_service(monkeypatch, capsys, stub_url):
     monkeypatch.setattr(push_module, "get_service", lambda: service)
     monkeypatch.setattr(cli_module, "list_sources", lambda: sources(stub_url))
     stub_student(monkeypatch, "IV", "8A")
-    monkeypatch.setattr(cli_module, "_now", lambda: FIXED_NOW)
     assert main(["run"]) == 0
     assert len(stored) == 4
     assert "inserted=4" in capsys.readouterr().out
@@ -314,7 +315,6 @@ def test_run_explicit_calendar_id_bypasses_lookup(monkeypatch, capsys, stub_url)
     monkeypatch.setattr(push_module, "get_service", lambda: service)
     monkeypatch.setattr(cli_module, "list_sources", lambda: sources(stub_url))
     stub_student(monkeypatch, "IV", "8A")
-    monkeypatch.setattr(cli_module, "_now", lambda: FIXED_NOW)
     assert main(["run", "--calendar-id", "foo"]) == 0
     assert len(stored) == 4
     assert "calendarList.list" not in service.calls
@@ -331,7 +331,6 @@ def test_run_dry_run_without_id_makes_no_service_calls(monkeypatch, capsys, stub
     monkeypatch.setattr(push_module, "get_service", no_service)
     monkeypatch.setattr(cli_module, "list_sources", lambda: sources(stub_url))
     stub_student(monkeypatch, "IV", "8A")
-    monkeypatch.setattr(cli_module, "_now", lambda: FIXED_NOW)
     assert main(["run", "--dry-run"]) == 0
     assert "would upsert 4 events for group 8A" in capsys.readouterr().out
 
@@ -410,7 +409,6 @@ def test_run_suppresses_overlapped_matrix_placeholders(monkeypatch, capsys):
         {"rotation-matrix": matrix_events, "neurology-rozpis": neuro_events},
     )
     stub_student(monkeypatch, "IV", "8A")
-    monkeypatch.setattr(cli_module, "_now", lambda: FIXED_NOW)
     assert main(["run", "--dry-run"]) == 0
     assert "would upsert 3 events for group 8A" in capsys.readouterr().out
 
@@ -474,7 +472,6 @@ def test_run_interna_with_subgroup_parses_only_that_podgrupa(monkeypatch, capsys
 
     monkeypatch.setattr(cli_module, "parse_interna", fake_interna)
     stub_student(monkeypatch, "IV", "8A", "8.1.1")
-    monkeypatch.setattr(cli_module, "_now", lambda: FIXED_NOW)
     assert main(["run", "--dry-run"]) == 0
     assert "would upsert 2 events for group 8A" in capsys.readouterr().out
 
@@ -534,7 +531,7 @@ def test_run_dry_run_counts_only_future(monkeypatch, capsys):
 
     monkeypatch.setattr(cli_module, "PARSERS", {"rotation-matrix": matrix_events})
     monkeypatch.setattr(
-        cli_module, "_now", lambda: datetime(2026, 10, 3, 12, 0, tzinfo=WARSAW_TZ)
+        cli_module, "warsaw_now", lambda: datetime(2026, 10, 3, 12, 0, tzinfo=WARSAW_TZ)
     )
     stub_student(monkeypatch, "IV", "8A")
     assert main(["run", "--dry-run"]) == 0

@@ -7,7 +7,7 @@ from calendar_types import WARSAW_TZ, Event, SourceRef
 
 import gcal_push.auth as auth_module
 from gcal_push import PushSummary, matches_group, push
-from gcal_push.push import ensure_calendar
+from gcal_push.push import _already_ended, ensure_calendar
 
 
 def make_event(
@@ -60,7 +60,7 @@ class FakeEvents:
             items = [event for event in items if self._private(event).get(key) == value]
             if timeMin is not None:
                 cutoff = datetime.fromisoformat(timeMin)
-                items = [event for event in items if _stored_end(event) > cutoff]
+                items = [event for event in items if not _already_ended(event, cutoff)]
             return FakeRequest({"items": items})
         assert timeMin is not None and timeMax is not None
         start = datetime.fromisoformat(timeMin)
@@ -148,15 +148,9 @@ class FakeService:
         return FakeCalendars(self)
 
 
-def _stored_end(event) -> datetime:
-    """End of a stored fake entry; missing ends sort as never-ending."""
-    raw = (event.get("end") or {}).get("dateTime")
-    if raw is None:
-        return datetime.max.replace(tzinfo=WARSAW_TZ)
-    return datetime.fromisoformat(raw)
-
-
 NOW = datetime(2026, 9, 1, 12, 0, tzinfo=WARSAW_TZ)
+AFTER_END = datetime(2026, 10, 3, 12, 0, tzinfo=WARSAW_TZ)
+MID_EVENT = datetime(2026, 10, 2, 11, 0, tzinfo=WARSAW_TZ)
 
 
 def test_matches_group_covers_parent_and_subgroups():
@@ -212,6 +206,20 @@ def test_push_patches_changed_content():
     assert summary == PushSummary(inserted=0, updated=1, unchanged=0)
     stored = next(iter(service.store.values()))
     assert stored["location"] == "B3"
+
+
+def test_naive_now_fails_fast():
+    service = FakeService()
+    with pytest.raises(ValueError, match="timezone-aware"):
+        push(
+            [make_event()],
+            "explicit-id",
+            "8A",
+            "IV",
+            dry_run=False,
+            service=service,
+            now=datetime(2026, 9, 1, 12, 0),
+        )
 
 
 def test_reupload_with_new_url_and_shifted_rows_updates_in_place():
@@ -287,6 +295,38 @@ def test_push_filters_by_group():
     assert len(service.store) == 1
 
 
+def test_past_event_skipped_without_insert_or_patch():
+    service = FakeService()
+    summary = push(
+        [make_event()],
+        "explicit-id",
+        "8A",
+        "IV",
+        dry_run=False,
+        service=service,
+        now=AFTER_END,
+    )
+    assert summary == PushSummary(inserted=0, updated=0, unchanged=0, deleted=0)
+    assert service.store == {}
+    assert "insert" not in service.calls
+    assert "patch" not in service.calls
+
+
+def test_ongoing_event_still_upserts():
+    service = FakeService()
+    summary = push(
+        [make_event()],
+        "explicit-id",
+        "8A",
+        "IV",
+        dry_run=False,
+        service=service,
+        now=MID_EVENT,
+    )
+    assert summary == PushSummary(inserted=1, updated=0, unchanged=0, deleted=0)
+    assert len(service.store) == 1
+
+
 def test_dry_run_makes_no_service_calls(caplog):
     service = FakeService()
     with caplog.at_level("INFO"):
@@ -303,6 +343,31 @@ def test_dry_run_makes_no_service_calls(caplog):
     assert service.calls == []
     assert service.store == {}
     assert "would upsert" in caplog.text
+
+
+def test_dry_run_counts_only_future(caplog):
+    service = FakeService()
+    past = make_event(title="Neurologia seminarium: Przeszlosc")
+    future = dataclasses.replace(
+        past,
+        title="Neurologia seminarium: Przyszlosc",
+        start=datetime(2026, 10, 4, 10, 15, tzinfo=WARSAW_TZ),
+        end=datetime(2026, 10, 4, 11, 45, tzinfo=WARSAW_TZ),
+    )
+    with caplog.at_level("INFO"):
+        summary = push(
+            [past, future],
+            "explicit-id",
+            "8A",
+            "IV",
+            dry_run=True,
+            service=service,
+            now=AFTER_END,
+        )
+    assert summary == PushSummary(inserted=0, updated=0, unchanged=0)
+    assert service.calls == []
+    assert "Przyszlosc" in caplog.text
+    assert "Przeszlosc" not in caplog.text
 
 
 def test_missing_secrets_raises_helpfully(monkeypatch, tmp_path):
@@ -331,6 +396,48 @@ def test_stale_orphan_deleted_same_id_kept():
     assert len(service.store) == 1
     stored = next(iter(service.store.values()))
     assert stored["extendedProperties"]["private"]["cmujStableId"] == wanted.stable_id
+
+
+def test_past_orphan_never_deleted():
+    service = FakeService()
+    orphan = make_event()
+    push([orphan], "explicit-id", "8A", "IV", dry_run=False, service=service, now=NOW)
+    future = dataclasses.replace(
+        orphan,
+        title="Neurologia seminarium: Przyszlosc",
+        start=datetime(2026, 10, 4, 10, 15, tzinfo=WARSAW_TZ),
+        end=datetime(2026, 10, 4, 11, 45, tzinfo=WARSAW_TZ),
+    )
+    summary = push(
+        [future],
+        "explicit-id",
+        "8A",
+        "IV",
+        dry_run=False,
+        service=service,
+        now=AFTER_END,
+    )
+    assert summary == PushSummary(inserted=1, updated=0, unchanged=0, deleted=0)
+    assert len(service.store) == 2
+
+
+def test_future_orphan_still_deleted():
+    service = FakeService()
+    push(
+        [make_event()],
+        "explicit-id",
+        "8A",
+        "IV",
+        dry_run=False,
+        service=service,
+        now=NOW,
+    )
+    assert len(service.store) == 1
+    summary = push(
+        [], "explicit-id", "8A", "IV", dry_run=False, service=service, now=NOW
+    )
+    assert summary == PushSummary(inserted=0, updated=0, unchanged=0, deleted=1)
+    assert service.store == {}
 
 
 def test_stale_delete_skips_other_group_and_user_events():
@@ -509,120 +616,3 @@ def test_narrow_scope_token_forces_reauth(monkeypatch, tmp_path):
     monkeypatch.setattr(auth_module, "build", lambda *args, **kwargs: "service")
     assert auth_module.get_service() == "service"
     assert flow_calls == [["https://www.googleapis.com/auth/calendar"]]
-
-
-AFTER_END = datetime(2026, 10, 3, 12, 0, tzinfo=WARSAW_TZ)
-MID_EVENT = datetime(2026, 10, 2, 11, 0, tzinfo=WARSAW_TZ)
-
-
-def test_naive_now_fails_fast():
-    service = FakeService()
-    with pytest.raises(ValueError, match="timezone-aware"):
-        push(
-            [make_event()],
-            "explicit-id",
-            "8A",
-            "IV",
-            dry_run=False,
-            service=service,
-            now=datetime(2026, 9, 1, 12, 0),
-        )
-
-
-def test_past_event_skipped_without_insert_or_patch():
-    service = FakeService()
-    summary = push(
-        [make_event()],
-        "explicit-id",
-        "8A",
-        "IV",
-        dry_run=False,
-        service=service,
-        now=AFTER_END,
-    )
-    assert summary == PushSummary(inserted=0, updated=0, unchanged=0, deleted=0)
-    assert service.store == {}
-    assert "insert" not in service.calls
-    assert "patch" not in service.calls
-
-
-def test_ongoing_event_still_upserts():
-    service = FakeService()
-    summary = push(
-        [make_event()],
-        "explicit-id",
-        "8A",
-        "IV",
-        dry_run=False,
-        service=service,
-        now=MID_EVENT,
-    )
-    assert summary == PushSummary(inserted=1, updated=0, unchanged=0, deleted=0)
-    assert len(service.store) == 1
-
-
-def test_past_orphan_never_deleted():
-    service = FakeService()
-    orphan = make_event()
-    push([orphan], "explicit-id", "8A", "IV", dry_run=False, service=service, now=NOW)
-    future = dataclasses.replace(
-        orphan,
-        title="Neurologia seminarium: Przyszlosc",
-        start=datetime(2026, 10, 4, 10, 15, tzinfo=WARSAW_TZ),
-        end=datetime(2026, 10, 4, 11, 45, tzinfo=WARSAW_TZ),
-    )
-    summary = push(
-        [future],
-        "explicit-id",
-        "8A",
-        "IV",
-        dry_run=False,
-        service=service,
-        now=AFTER_END,
-    )
-    assert summary == PushSummary(inserted=1, updated=0, unchanged=0, deleted=0)
-    assert len(service.store) == 2
-
-
-def test_future_orphan_still_deleted():
-    service = FakeService()
-    push(
-        [make_event()],
-        "explicit-id",
-        "8A",
-        "IV",
-        dry_run=False,
-        service=service,
-        now=NOW,
-    )
-    assert len(service.store) == 1
-    summary = push(
-        [], "explicit-id", "8A", "IV", dry_run=False, service=service, now=NOW
-    )
-    assert summary == PushSummary(inserted=0, updated=0, unchanged=0, deleted=1)
-    assert service.store == {}
-
-
-def test_dry_run_counts_only_future(caplog):
-    service = FakeService()
-    past = make_event(title="Neurologia seminarium: Przeszlosc")
-    future = dataclasses.replace(
-        past,
-        title="Neurologia seminarium: Przyszlosc",
-        start=datetime(2026, 10, 4, 10, 15, tzinfo=WARSAW_TZ),
-        end=datetime(2026, 10, 4, 11, 45, tzinfo=WARSAW_TZ),
-    )
-    with caplog.at_level("INFO"):
-        summary = push(
-            [past, future],
-            "explicit-id",
-            "8A",
-            "IV",
-            dry_run=True,
-            service=service,
-            now=AFTER_END,
-        )
-    assert summary == PushSummary(inserted=0, updated=0, unchanged=0)
-    assert service.calls == []
-    assert "Przyszlosc" in caplog.text
-    assert "Przeszlosc" not in caplog.text
