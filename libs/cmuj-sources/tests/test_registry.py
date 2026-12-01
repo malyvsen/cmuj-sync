@@ -20,15 +20,21 @@ def test_default_registry_pins_expected_sources():
     assert neurology.year == "IV"
     assert neurology.subject == "Neurologia"
     assert neurology.current is True
+    wl_1_2 = by_key["neurology-rozpis-wl-1-2"]
+    assert wl_1_2.url == "file:data/2026-2027/neurologia/rozpis-wl-1-2.xlsx"
+    assert wl_1_2.groups == ("1A", "1B", "1C", "2A", "2B", "2C")
+    assert wl_1_2.year == "IV"
+    assert wl_1_2.subject == "Neurologia"
+    assert wl_1_2.current is True
     assert by_key["year-IV-2026-2027"].year == "IV"
     assert by_key["year-IV-2026-2027"].current is True
     assert by_key["kalendarz-2026-2027-5day"].current is False
     assert by_key["year-IV-2026-2027"].subject == ""
 
 
-def test_all_urls_are_https():
+def test_all_urls_are_https_or_repo_relative_files():
     for source in list_sources():
-        assert source.url.startswith("https://")
+        assert source.url.startswith(("https://", "http://", "file:data/"))
 
 
 def test_get_source_resolves_and_rejects_unknown_keys():
@@ -147,6 +153,58 @@ def test_duplicate_current_kind_rejected(tmp_path):
         "    current: true\n",
     )
     with pytest.raises(ValueError, match="duplicate current"):
+        list_sources(path)
+
+
+def test_duplicate_current_kind_with_other_groups_allowed(tmp_path):
+    path = write_registry(
+        tmp_path,
+        "sources:\n"
+        "  - key: wl-8-11\n"
+        "    url: https://example.test/8-11.xlsx\n"
+        "    kind: neurology-rozpis\n"
+        '    academic_year: "2026/2027"\n'
+        '    year: "IV"\n'
+        "    groups: [8A, 8B]\n"
+        "    current: true\n"
+        "  - key: wl-1-2\n"
+        "    url: file:data/2026-2027/neurologia/rozpis-wl-1-2.xlsx\n"
+        "    kind: neurology-rozpis\n"
+        '    academic_year: "2026/2027"\n'
+        '    year: "IV"\n'
+        "    groups: [1A, 2A]\n"
+        "    current: true\n",
+    )
+    assert [source.key for source in list_sources(path)] == ["wl-8-11", "wl-1-2"]
+
+
+def test_rejects_absolute_file_url(tmp_path):
+    path = write_registry(
+        tmp_path,
+        "sources:\n"
+        "  - key: x\n"
+        "    url: file:/home/user/rozpis.xlsx\n"
+        "    kind: neurology-rozpis\n"
+        '    academic_year: "2026/2027"\n'
+        '    year: "IV"\n'
+        "    groups: [8A]\n",
+    )
+    with pytest.raises(ValueError, match="non-portable"):
+        list_sources(path)
+
+
+def test_rejects_escaping_file_url(tmp_path):
+    path = write_registry(
+        tmp_path,
+        "sources:\n"
+        "  - key: x\n"
+        "    url: file:data/../../secret.xlsx\n"
+        "    kind: neurology-rozpis\n"
+        '    academic_year: "2026/2027"\n'
+        '    year: "IV"\n'
+        "    groups: [8A]\n",
+    )
+    with pytest.raises(ValueError, match="non-portable"):
         list_sources(path)
 
 

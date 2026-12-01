@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from importlib.resources import files
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Literal, cast, get_args
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -76,19 +77,21 @@ def _parse(data: Any) -> list[Source]:
         raise TypeError("registry must be a mapping with a 'sources' list")
     sources: list[Source] = []
     seen: set[str] = set()
-    current_by_kind: dict[str, str] = {}
+    current_by_scope: dict[tuple[str, str, tuple[str, ...]], str] = {}
     for entry in data["sources"]:
         source = _parse_entry(entry)
         if source.key in seen:
             raise ValueError(f"duplicate source key: {source.key}")
         seen.add(source.key)
         if source.current:
-            if source.kind in current_by_kind:
+            scope = (source.kind, source.year, tuple(sorted(source.groups)))
+            if scope in current_by_scope:
                 raise ValueError(
-                    f"duplicate current source for kind {source.kind!r}: "
-                    f"{current_by_kind[source.kind]!r} and {source.key!r}"
+                    f"duplicate current source for kind {source.kind!r}, "
+                    f"year {source.year!r}, groups {sorted(source.groups)}: "
+                    f"{current_by_scope[scope]!r} and {source.key!r}"
                 )
-            current_by_kind[source.kind] = source.key
+            current_by_scope[scope] = source.key
         sources.append(source)
     return sources
 
@@ -102,8 +105,7 @@ def _parse_entry(entry: Any) -> Source:
     academic_year = _required_str(entry, "academic_year")
     if kind not in KINDS:
         raise ValueError(f"source {key!r} has unknown kind: {kind!r}")
-    if not url.startswith(("http://", "https://")):
-        raise ValueError(f"source {key!r} has non-HTTP(S) url: {url!r}")
+    _check_url(key, url)
     groups = _str_list(entry, key, "groups")
     if kind == "neurology-rozpis" and not groups:
         raise ValueError(f"source {key!r} must record its authoritative group set")
@@ -151,6 +153,26 @@ def _parse_entry(entry: Any) -> Source:
         afternoon_hours=hours["afternoon_hours"],
         lecture_hours=hours["lecture_hours"],
     )
+
+
+def _check_url(key: str, url: str) -> None:
+    """Accept downloads plus repo-root-relative local files; nothing else."""
+    if url.startswith(("http://", "https://")):
+        return
+    if url.startswith("file:"):
+        relative = url[len("file:") :]
+        if (
+            not relative
+            or relative.startswith(("/", "\\"))
+            or urlsplit(url).netloc
+            or ".." in PurePosixPath(relative).parts
+        ):
+            raise ValueError(
+                f"source {key!r} has non-portable file: url "
+                f"(must be relative under data/): {url!r}"
+            )
+        return
+    raise ValueError(f"source {key!r} has non-HTTP(S)/file: url: {url!r}")
 
 
 def _optional_str(entry: dict[Any, Any], key: str, field: str) -> str:

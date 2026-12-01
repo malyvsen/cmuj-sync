@@ -41,6 +41,22 @@ sources:
       - 11C
     note: Link says WL 8 i 11; row-3 subgroup headers are the truth.
 
+  - key: neurology-rozpis-wl-1-2
+    url: file:data/2026-2027/neurologia/rozpis-wl-1-2.xlsx
+    kind: neurology-rozpis
+    academic_year: "2026/2027"
+    year: "IV"
+    subject: Neurologia
+    current: true
+    groups:
+      - 1A
+      - 1B
+      - 1C
+      - 2A
+      - 2B
+      - 2C
+    note: "Direct send, no public URL (department page links only the WL 8/11 file). Sheet 'Gr 9 i 10 WL' of 'Rozpis zajęć z grupami WL 2 i 1 (4).xlsx': WL2 block in columns C-H, WL1 block in columns J-O, sharing date/time in A-B."
+
   - key: kalendarz-2026-2027-5day
     url: https://wl.cm.uj.edu.pl/cm/uploads/2026/08/Kalendarz_2026-2027.pdf
     kind: kalendarz

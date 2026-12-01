@@ -46,8 +46,8 @@ def parse_neurology_rozpis(data: bytes, source: Source) -> list[Event]:
     start_year = _academic_start_year(source)
     workbook = openpyxl.load_workbook(io.BytesIO(data), data_only=True)
     try:
-        sheet, header = _find_header(workbook, source, start_year)
-        return sorted(_read_events(sheet, source, header, start_year))
+        sheet, headers = _find_headers(workbook, source, start_year)
+        return sorted(_read_events(sheet, source, headers, start_year))
     finally:
         workbook.close()
 
@@ -59,33 +59,77 @@ def _academic_start_year(source: Source) -> int:
     return int(match.group(1))
 
 
-def _find_header(
+def _find_headers(
     workbook: openpyxl.Workbook, source: Source, start_year: int
-) -> tuple[Worksheet, _Header]:
+) -> tuple[Worksheet, list[_Header]]:
     for sheet in workbook.worksheets:
-        header = _read_header(sheet, source, start_year)
-        if header is not None:
-            return sheet, header
+        headers = _read_headers(sheet, source, start_year)
+        if headers:
+            return sheet, headers
     raise ValueError(f"source {source.key!r} has no Rozpis schedule sheet")
 
 
-def _read_header(sheet: Worksheet, source: Source, start_year: int) -> _Header | None:
+def _read_headers(sheet: Worksheet, source: Source, start_year: int) -> list[_Header]:
+    """One header per Miejsce-anchored block; date/time shared from each row."""
+    headers: list[_Header] = []
     for row in sheet.iter_rows(min_row=1):
         cells = list(row)
-        place_column = next(
-            (
-                cell.column
-                for cell in cells
-                if _normalize_header(cell.value) == "miejsce"
-            ),
-            None,
-        )
-        if place_column is None:
+        places = _miejce_columns(sheet.title, row[0].row, cells, source)
+        if not places:
             continue
-        return _build_header(
-            sheet.title, row[0].row, cells, place_column, source, start_year
+        date_column, time_column = _resolve_day_columns(
+            sheet.title, row[0].row, cells, places, source, start_year
         )
-    return None
+        temat_columns = _temat_columns(cells)
+        for place_column in places:
+            headers.append(
+                _build_block_header(
+                    sheet.title,
+                    row[0].row,
+                    cells,
+                    place_column,
+                    date_column,
+                    time_column,
+                    temat_columns,
+                    source,
+                )
+            )
+    if not headers:
+        return []
+    covered = set().union(*(set(header.subgroup_columns) for header in headers))
+    if covered != set(source.groups):
+        raise ValueError(
+            f"source {source.key!r} groups {sorted(source.groups)} "
+            f"do not match sheet {sheet.title!r}: blocks cover {sorted(covered)}"
+        )
+    return headers
+
+
+def _miejce_columns(
+    sheet: str, row: int, cells: list[Cell], source: Source
+) -> list[int]:
+    """1-based columns literally headed 'Miejsce', loud on exotic columns."""
+    places: list[int] = []
+    for cell in cells:
+        if _normalize_header(cell.value) != "miejsce":
+            continue
+        if not isinstance(cell.column, int):
+            raise TypeError(
+                f"source {source.key!r} sheet {sheet!r} row {row}: "
+                "'Miejsce' has an invalid column"
+            )
+        places.append(cell.column)
+    return places
+
+
+def _temat_columns(cells: list[Cell]) -> list[int]:
+    """1-based columns headed 'Temat ...', skipping exotic columns silently."""
+    return [
+        cell.column
+        for cell in cells
+        if _normalize_header(cell.value).startswith("temat")
+        and isinstance(cell.column, int)
+    ]
 
 
 def _normalize_header(value: object) -> str:
@@ -94,54 +138,29 @@ def _normalize_header(value: object) -> str:
     return " ".join(value.split()).casefold()
 
 
-def _build_header(
+def _resolve_day_columns(
     sheet: str,
     row: int,
     cells: list[Cell],
-    place_column: int,
+    places: list[int],
     source: Source,
     start_year: int,
-) -> _Header:
-    if place_column < 4:
+) -> tuple[int, int]:
+    """Date/time columns for one header row: the year cell plus its neighbour."""
+    year_columns = [
+        cell.column
+        for cell in cells
+        if isinstance(cell.value, int) and isinstance(cell.column, int)
+    ]
+    if year_columns:
+        date_column = year_columns[0]
+    else:
+        date_column = min(places) - 3
+    if date_column < 1:
         raise ValueError(
             f"source {source.key!r} sheet {sheet!r} row {row}: "
             "need date, time, and type columns before 'miejsce'"
         )
-    date_column, time_column, type_column = (
-        place_column - 3,
-        place_column - 2,
-        place_column - 1,
-    )
-    wanted = {_normalize_header(group): group for group in source.groups}
-    subgroups: dict[str, int] = {}
-    for cell in cells:
-        normalized = _normalize_header(cell.value)
-        if normalized in wanted:
-            if not isinstance(cell.column, int):
-                raise ValueError(
-                    f"source {source.key!r} sheet {sheet!r} has an invalid column"
-                )
-            subgroups[wanted[normalized]] = cell.column
-    if set(subgroups) != set(source.groups):
-        found = sorted(
-            {
-                cell.value.strip()
-                for cell in cells
-                if isinstance(cell.value, str) and cell.value.strip()
-            }
-        )
-        raise ValueError(
-            f"source {source.key!r} groups {sorted(source.groups)} "
-            f"do not match sheet {sheet!r} row {row}: {found}"
-        )
-    topic_column = next(
-        (
-            cell.column
-            for cell in cells
-            if _normalize_header(cell.value).startswith("temat")
-        ),
-        None,
-    )
     end_year = start_year + 1
     year_cell = cells[date_column - 1].value
     if isinstance(year_cell, int) and year_cell not in (start_year, end_year):
@@ -149,6 +168,48 @@ def _build_header(
             f"source {source.key!r} sheet {sheet!r} year {year_cell} "
             f"does not match registry {start_year}/{end_year}"
         )
+    return date_column, date_column + 1
+
+
+def _build_block_header(
+    sheet: str,
+    row: int,
+    cells: list[Cell],
+    place_column: int,
+    date_column: int,
+    time_column: int,
+    temat_columns: list[int],
+    source: Source,
+) -> _Header:
+    if place_column < 2:
+        raise ValueError(
+            f"source {source.key!r} sheet {sheet!r} row {row}: "
+            "need date, time, and type columns before 'miejsce'"
+        )
+    type_column = place_column - 1
+    wanted = {_normalize_header(group): group for group in source.groups}
+    subgroups: dict[str, int] = {}
+    for cell in cells[place_column:]:
+        normalized = _normalize_header(cell.value)
+        if normalized not in wanted:
+            break
+        if not isinstance(cell.column, int):
+            raise TypeError(
+                f"source {source.key!r} sheet {sheet!r} row {row}: "
+                "subgroup has an invalid column"
+            )
+        subgroups[wanted[normalized]] = cell.column
+    if not subgroups:
+        raise ValueError(
+            f"source {source.key!r} sheet {sheet!r} row {row} "
+            f"column {place_column}: 'Miejsce' block has no subgroup columns"
+        )
+    run = list(subgroups.values())
+    topic_column = min(
+        temat_columns,
+        key=lambda column: min(abs(column - group) for group in run),
+        default=None,
+    )
     return _Header(
         row=row,
         sheet=sheet,
@@ -164,34 +225,38 @@ def _build_header(
 def _read_events(
     sheet: Worksheet,
     source: Source,
-    header: _Header,
+    headers: list[_Header],
     start_year: int,
 ) -> list[Event]:
     events: list[Event] = []
+    first = headers[0]
+    per_block = [
+        (header, sorted(header.subgroup_columns.items())) for header in headers
+    ]
     current_day: date | None = None
-    subgroup_items = sorted(header.subgroup_columns.items())
-    for row in sheet.iter_rows(min_row=header.row + 1):
+    for row in sheet.iter_rows(min_row=first.row + 1):
         if _is_empty_row(row):
             continue
-        day = _parse_day(row[header.date_column - 1].value, start_year)
+        day = _parse_day(row[first.date_column - 1].value, start_year)
         if day is not None:
             current_day = day
-        slot = _parse_slot(row[header.time_column - 1].value)
+        slot = _parse_slot(row[first.time_column - 1].value)
         if slot is None:
-            if _has_class_signals(row, header, subgroup_items):
+            if any(
+                _has_class_signals(row, header, items) for header, items in per_block
+            ):
                 raise ValueError(
-                    f"sheet {header.sheet!r} row {row[0].row}: "
+                    f"sheet {first.sheet!r} row {row[0].row}: "
                     "class without a time range"
                 )
             logger.debug("skipping unscheduled row %s", row[0].row)
             continue
         if current_day is None:
             raise ValueError(
-                f"sheet {header.sheet!r} row {row[0].row}: class before any date"
+                f"sheet {first.sheet!r} row {row[0].row}: class before any date"
             )
-        events.extend(
-            _row_events(row, source, header, subgroup_items, current_day, slot)
-        )
+        for header, items in per_block:
+            events.extend(_row_events(row, source, header, items, current_day, slot))
     return events
 
 
@@ -277,11 +342,9 @@ def _row_events(
         (group, row[column - 1].value) for group, column in subgroup_items
     ]
     if not kind:
-        if any(cell is not None and str(cell).strip() for _, cell in instructor_cells):
-            raise ValueError(
-                f"sheet {header.sheet!r} row {row[0].row}: classes without a type"
-            )
-        return []
+        kind = _typeless_kind(row, header, instructor_cells)
+        if kind is None:
+            return []
     subject = source.subject or DEFAULT_SUBJECT
     topic = _parse_topic(row, header)
     title = f"{subject} {kind}: {topic}" if topic else f"{subject} {kind}"
@@ -291,7 +354,10 @@ def _row_events(
     for group, cell in instructor_cells:
         if cell is None or not str(cell).strip():
             continue
-        instructor, embedded_place = _parse_instructor(str(cell))
+        text = str(cell).strip()
+        if text.casefold() == "brak":
+            continue
+        instructor, embedded_place = _parse_instructor(text)
         events.append(
             Event(
                 title=title,
@@ -308,6 +374,39 @@ def _row_events(
             )
         )
     return events
+
+
+def _typeless_kind(
+    row: tuple[Cell, ...],
+    header: _Header,
+    instructor_cells: list[tuple[str, object]],
+) -> str | None:
+    """Kind for rows without a class type, loud on anything unexpected.
+
+    The WL 1-2 file marks a subgroup joining other WL groups' exercises with a
+    note ("ĆWICZEŃ / Z INNYMI GRUPAMI WL") instead of a class type, and BRAK
+    marks an explicit absence. Anything else without a type is malformed.
+    """
+    texts = [
+        str(cell).strip()
+        for _, cell in instructor_cells
+        if cell is not None and str(cell).strip()
+    ]
+    if not texts or all(text.casefold() == "brak" for text in texts):
+        return None
+    if all(
+        text.casefold() == "brak" or _join_note_kind(text) is not None for text in texts
+    ):
+        return "ćwiczenia"
+    raise ValueError(f"sheet {header.sheet!r} row {row[0].row}: classes without a type")
+
+
+def _join_note_kind(text: str) -> str | None:
+    """Class kind named inside a subgroup cell itself, if it names one."""
+    normalized = " ".join(text.split()).casefold()
+    if "ćwicz" in normalized or "z innymi grupami" in normalized:
+        return "ćwiczenia"
+    return None
 
 
 def _parse_topic(row: tuple[Cell, ...], header: _Header) -> str | None:

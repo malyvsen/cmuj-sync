@@ -294,3 +294,246 @@ def test_weekday_mismatch_fails_fast(source):
     )
     with pytest.raises(ValueError, match="weekday"):
         parse_neurology_rozpis(data, source)
+
+
+DUAL_GROUPS = ("1A", "1B", "1C", "2A", "2B", "2C")
+
+
+@pytest.fixture()
+def dual_source():
+    return Source(
+        key="test-neuro-dual",
+        url="file:data/2026-2027/neurologia/rozpis-wl-1-2.xlsx",
+        kind="neurology-rozpis",
+        academic_year="2026/2027",
+        groups=DUAL_GROUPS,
+        year="IV",
+    )
+
+
+@pytest.fixture()
+def dual_bytes():
+    header = [
+        2026,
+        None,
+        None,
+        "Miejsce",
+        "2A",
+        "2B",
+        "2C",
+        "Temat seminarium",
+        None,
+        None,
+        "Miejsce",
+        "1A",
+        "1B",
+        "1C",
+        "Temat seminarium",
+    ]
+    return workbook_bytes(
+        [
+            header,
+            [
+                "17.11 (wt)",
+                "8.30-10.00",
+                "Seminarium",
+                "NSSU1",
+                "G. Rusin",
+                "G. Rusin",
+                "G. Rusin",
+                "Układ ruchowy",
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ],
+            [
+                None,
+                "10.15-11.45",
+                "Ćwiczenia",
+                None,
+                "M. Wnuk (B3)",
+                None,
+                "K. Sawczyńska (B3)",
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ],
+            [
+                "01.12 (wt)",
+                "8.30-10.00",
+                "Ćwiczenia",
+                None,
+                None,
+                "K. Porębska (B3)",
+                "M. Wnuk (B3)",
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ],
+            [
+                None,
+                "10.15-11.45",
+                "Ćwiczenia",
+                None,
+                "R. Pułyk (NSSU)",
+                None,
+                None,
+                None,
+                None,
+                "Seminarium",
+                "NSSU1",
+                "G. Rusin",
+                "G. Rusin",
+                "G. Rusin",
+                "Układ ruchowy",
+            ],
+        ]
+    )
+
+
+def test_dual_blocks_emit_per_block_events(dual_source, dual_bytes):
+    events = parse_neurology_rozpis(dual_bytes, dual_source)
+    assert len(events) == 11
+    wl2 = [event for event in events if event.group in ("2A", "2B", "2C")]
+    assert len(wl2) == 8
+    first = next(event for event in wl2 if event.group == "2A")
+    assert first.start == datetime(2026, 11, 17, 8, 30, tzinfo=WARSAW_TZ)
+    assert first.title == "Neurologia seminarium: Układ ruchowy"
+    assert first.location == "NSSU1"
+    wl1 = [event for event in events if event.group in ("1A", "1B", "1C")]
+    assert len(wl1) == 3
+    assert {event.start.day for event in wl1} == {1}
+    assert {event.start.month for event in wl1} == {12}
+    seminar = next(event for event in wl1 if event.group == "1A")
+    assert seminar.title == "Neurologia seminarium: Układ ruchowy"
+    assert seminar.location == "NSSU1"
+    assert seminar.description == "G. Rusin"
+    assert {event.group for event in events} == set(DUAL_GROUPS)
+
+
+def test_dual_block_union_mismatch_fails_fast(dual_bytes):
+    partial = Source(
+        key="test-neuro-partial",
+        url="file:data/2026-2027/neurologia/rozpis-wl-1-2.xlsx",
+        kind="neurology-rozpis",
+        academic_year="2026/2027",
+        groups=(*DUAL_GROUPS, "3A"),
+        year="IV",
+    )
+    with pytest.raises(ValueError, match="do not match"):
+        parse_neurology_rozpis(dual_bytes, partial)
+
+
+def test_miejsce_without_subgroups_fails_fast(dual_source):
+    header = [2026, None, None, "Miejsce", "Temat seminarium"]
+    data = workbook_bytes([header])
+    with pytest.raises(ValueError, match="no subgroup columns"):
+        parse_neurology_rozpis(data, dual_source)
+
+
+def test_brak_marks_absence_without_a_type():
+    small = Source(
+        key="test-neuro-small",
+        url="https://example.test/rozpis.xlsx",
+        kind="neurology-rozpis",
+        academic_year="2026/2027",
+        groups=("2A", "2B", "2C"),
+        year="IV",
+    )
+    header = [
+        2026,
+        None,
+        None,
+        "Miejsce",
+        "2A",
+        "2B",
+        "2C",
+        "Temat seminarium",
+    ]
+    data = workbook_bytes(
+        [
+            header,
+            [
+                "17.11 (wt)",
+                "12.00-13.30",
+                "Ćwiczenia",
+                None,
+                "M. Wnuk (B3)",
+                None,
+                "BRAK",
+                None,
+            ],
+            [
+                None,
+                "13.30-14.15",
+                None,
+                None,
+                None,
+                None,
+                "BRAK",
+                None,
+            ],
+        ]
+    )
+    events = parse_neurology_rozpis(data, small)
+    assert [(event.group, event.title) for event in events] == [
+        ("2A", "Neurologia ćwiczenia")
+    ]
+
+
+def test_join_note_names_exercises_without_a_type():
+    small = Source(
+        key="test-neuro-small",
+        url="https://example.test/rozpis.xlsx",
+        kind="neurology-rozpis",
+        academic_year="2026/2027",
+        groups=("2A", "2B", "2C"),
+        year="IV",
+    )
+    header = [
+        2026,
+        None,
+        None,
+        "Miejsce",
+        "2A",
+        "2B",
+        "2C",
+        "Temat seminarium",
+    ]
+    data = workbook_bytes(
+        [
+            header,
+            ["21.12 (pon)", "8.30-10.00", None, None, None, None, "ĆWICZEŃ", None],
+            [
+                None,
+                "10.15-11.45",
+                None,
+                None,
+                None,
+                None,
+                "Z INNYMI GRUPAMI WL",
+                None,
+            ],
+        ]
+    )
+    events = parse_neurology_rozpis(data, small)
+    assert [(event.group, event.title) for event in events] == [
+        ("2C", "Neurologia ćwiczenia"),
+        ("2C", "Neurologia ćwiczenia"),
+    ]
+    assert events[0].description == "ĆWICZEŃ"
+    assert events[1].description == "Z INNYMI GRUPAMI WL"

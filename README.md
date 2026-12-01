@@ -16,3 +16,7 @@ cmuj-sync run --year IV --group 8A
 ## Google Calendar setup
 
 Pushing needs a Google Cloud project with the Calendar API enabled and a Desktop-app OAuth client whose JSON is saved as `~/.config/cmuj-sync/credentials.json` (the `token.json` created on first run lives next to it; both stay local). The app stays in testing mode, so add your Google account under test users in the Cloud Console. Only the `calendar.events` scope is requested.
+
+## Local schedule files
+
+Some departments share schedules by direct send instead of a public link. Drop such exports into the gitignored `data/<academic-year-with-dashes>/<subject-slug>/` folder (e.g. `data/2026-2027/neurologia/rozpis-wl-1-2.xlsx`, originally `Rozpis zajęć z grupami WL 2 i 1 (4).xlsx`) and pin them with a `file:` registry URL. A missing local file only fails the groups that file covers.
