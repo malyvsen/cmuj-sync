@@ -5,6 +5,11 @@ includes:
     taskfile: ../../taskfiles/python.yml
 
 tasks:
+  run:
+    desc: Sync every parsable source for a study year
+    cmds:
+      - uv run --no-sync cmuj-sync run {{.CLI_ARGS}}
+
   check:
     desc: Run all checks
     deps: [python:check]

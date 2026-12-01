@@ -9,10 +9,8 @@ One-way only: edits in Google Calendar never flow back.
 ## Use
 
 ```sh
-cmuj-sync fetch --source neurology-rozpis-wl-8-11
-cmuj-sync parse --source neurology --group 8A
-cmuj-sync push --source neurology --group 8A --dry-run
-cmuj-sync push --source neurology --group 8A
+cmuj-sync run --year IV --group 8A --dry-run
+cmuj-sync run --year IV --group 8A
 ```
 
 ## Google Calendar setup
