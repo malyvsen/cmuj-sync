@@ -46,8 +46,26 @@ def test_four_day_sample_week(calendar):
         date(2026, 10, 6),
         date(2026, 10, 7),
     ]
+    assert week_dates(calendar, "four_day", 2) == [
+        date(2026, 10, 8),
+        date(2026, 10, 9),
+        date(2026, 10, 12),
+        date(2026, 10, 13),
+    ]
+    assert week_dates(calendar, "four_day", 11) == [
+        date(2026, 12, 1),
+        date(2026, 12, 2),
+        date(2026, 12, 3),
+        date(2026, 12, 4),
+    ]
+    assert week_dates(calendar, "four_day", 36) == [
+        date(2027, 6, 11),
+        date(2027, 6, 14),
+        date(2027, 6, 15),
+        date(2027, 6, 16),
+    ]
     with pytest.raises(UnknownWeekError):
-        week_dates(calendar, "four_day", 2)
+        week_dates(calendar, "four_day", 37)
 
 
 def test_unknown_system_raises(calendar):
