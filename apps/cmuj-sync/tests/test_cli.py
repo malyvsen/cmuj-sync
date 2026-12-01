@@ -1,7 +1,9 @@
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
-from typing import ClassVar
 
 import openpyxl
+import pytest
 from cmuj_sources import Source
 
 from cmuj_sync import cli as cli_module
@@ -46,11 +48,38 @@ class FakeRequest:
         return self._result
 
 
-def _run_stub_server(payload):
-    import threading
-    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+class FakeService:
+    """Stand-in Calendar client recording inserts keyed by stable id."""
 
-    class RunStubHandler(BaseHTTPRequestHandler):
+    def __init__(self, stored):
+        self._stored = stored
+
+    def events(self):
+        return self._Events(self._stored)
+
+    class _Events:
+        def __init__(self, stored):
+            self._stored = stored
+
+        def list(self, calendarId, **kwargs):
+            return FakeRequest({"items": []})
+
+        def insert(self, calendarId, body):
+            self._stored[body["extendedProperties"]["private"]["cmujStableId"]] = body
+            return FakeRequest({"id": "x"})
+
+        def patch(self, calendarId, eventId, body):
+            raise AssertionError("no patch expected")
+
+
+@pytest.fixture()
+def payload():
+    return rozpis_bytes()
+
+
+@pytest.fixture()
+def stub_url(payload):
+    class StubHandler(BaseHTTPRequestHandler):
         def do_GET(self):
             self.send_response(200)
             self.send_header("Content-Length", str(len(payload)))
@@ -60,13 +89,20 @@ def _run_stub_server(payload):
         def log_message(self, format, *args):
             pass
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), RunStubHandler)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), StubHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    return server, thread
+    yield f"http://127.0.0.1:{server.server_port}"
+    server.shutdown()
+    thread.join()
 
 
-def _run_sources(base_url):
+def sources(base_url):
+    """Two current year-IV rozpis files, one year-V file, and one unparsable kind.
+
+    The kalendarz entry points at an unreachable URL on purpose: the run must
+    skip kinds without a parser before downloading anything.
+    """
     return [
         Source(
             key="neuro-a",
@@ -107,85 +143,45 @@ def _run_sources(base_url):
     ]
 
 
-def test_run_dry_run_aggregates_same_year_sources(monkeypatch, capsys):
-    payload = rozpis_bytes()
-    server, thread = _run_stub_server(payload)
-    try:
-        base_url = f"http://127.0.0.1:{server.server_port}"
-        monkeypatch.setattr(cli_module, "list_sources", lambda: _run_sources(base_url))
-        assert main(["run", "--year", "IV", "--group", "8A", "--dry-run"]) == 0
-        assert "would upsert 4 events for group 8A" in capsys.readouterr().out
-    finally:
-        server.shutdown()
-        thread.join()
+def test_run_dry_run_aggregates_same_year_sources(monkeypatch, capsys, stub_url):
+    monkeypatch.setattr(cli_module, "list_sources", lambda: sources(stub_url))
+    assert main(["run", "--year", "IV", "--group", "8A", "--dry-run"]) == 0
+    assert "would upsert 4 events for group 8A" in capsys.readouterr().out
 
 
 def test_run_rejects_unknown_year(monkeypatch, capsys):
-    payload = rozpis_bytes()
-    server, thread = _run_stub_server(payload)
-    try:
-        base_url = f"http://127.0.0.1:{server.server_port}"
-        monkeypatch.setattr(cli_module, "list_sources", lambda: _run_sources(base_url))
-        assert main(["run", "--year", "III", "--group", "8A"]) == 1
-        err = capsys.readouterr().err
-        assert "unknown year 'III'" in err
-        assert "IV" in err
-    finally:
-        server.shutdown()
-        thread.join()
+    monkeypatch.setattr(
+        cli_module, "list_sources", lambda: sources("https://example.invalid")
+    )
+    assert main(["run", "--year", "III", "--group", "8A"]) == 1
+    err = capsys.readouterr().err
+    assert "unknown year 'III'" in err
+    assert "IV" in err
 
 
 def test_run_rejects_unknown_group(monkeypatch, capsys):
-    payload = rozpis_bytes()
-    server, thread = _run_stub_server(payload)
-    try:
-        base_url = f"http://127.0.0.1:{server.server_port}"
-        monkeypatch.setattr(cli_module, "list_sources", lambda: _run_sources(base_url))
-        assert main(["run", "--year", "IV", "--group", "99"]) == 1
-        assert "unknown group '99'" in capsys.readouterr().err
-    finally:
-        server.shutdown()
-        thread.join()
+    monkeypatch.setattr(
+        cli_module, "list_sources", lambda: sources("https://example.invalid")
+    )
+    assert main(["run", "--year", "IV", "--group", "99"]) == 1
+    assert "unknown group '99'" in capsys.readouterr().err
 
 
-def test_run_upserts_through_fake_service(monkeypatch, capsys):
+def test_run_accepts_dean_parent_group(monkeypatch, capsys, stub_url):
+    monkeypatch.setattr(cli_module, "list_sources", lambda: sources(stub_url))
+    assert main(["run", "--year", "IV", "--group", "8", "--dry-run"]) == 0
+    assert "would upsert 0 events for group 8" in capsys.readouterr().out
+
+
+def test_run_upserts_through_fake_service(monkeypatch, capsys, stub_url):
     import importlib
 
     push_module = importlib.import_module("gcal_push.push")
+    stored = {}
     monkeypatch.setattr(
-        push_module, "get_service", lambda config_dir=None: _RunFakeService()
+        push_module, "get_service", lambda config_dir=None: FakeService(stored)
     )
-    payload = rozpis_bytes()
-    server, thread = _run_stub_server(payload)
-    try:
-        base_url = f"http://127.0.0.1:{server.server_port}"
-        monkeypatch.setattr(cli_module, "list_sources", lambda: _run_sources(base_url))
-        assert main(["run", "--year", "IV", "--group", "8A"]) == 0
-        assert len(_RunFakeService.stored) == 4
-        assert "inserted=4" in capsys.readouterr().out
-    finally:
-        server.shutdown()
-        thread.join()
-
-
-class _RunFakeService:
-    stored: ClassVar[dict] = {}
-
-    def __init__(self):
-        type(self).stored = {}
-
-    def events(self):
-        return self._Events()
-
-    class _Events:
-        def list(self, calendarId, **kwargs):
-            return FakeRequest({"items": []})
-
-        def insert(self, calendarId, body):
-            _RunFakeService.stored[
-                body["extendedProperties"]["private"]["cmujStableId"]
-            ] = body
-            return FakeRequest({"id": "x"})
-
-        def patch(self, calendarId, eventId, body):
-            raise AssertionError("no patch expected")
+    monkeypatch.setattr(cli_module, "list_sources", lambda: sources(stub_url))
+    assert main(["run", "--year", "IV", "--group", "8A"]) == 0
+    assert len(stored) == 4
+    assert "inserted=4" in capsys.readouterr().out

@@ -120,7 +120,7 @@ def afternoon_matrix_pdf(header, body, caption, caption_x=20.0):
 def test_parser_satisfies_the_shared_interface(source, matrix_bytes):
     parser: ScheduleParser = parse_year_matrix
     assert len(parser(matrix_bytes, source)) == 20
-    assert set(PARSERS) == {"neurology", "harmonogram"}
+    assert set(PARSERS) == {"rotation-matrix", "neurology-rozpis"}
 
 
 def test_block_placeholders_cover_every_teaching_date(source, matrix_bytes):

@@ -3,13 +3,10 @@
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote as urlquote
 from urllib.parse import urlsplit, urlunsplit
 from urllib.request import Request, urlopen
-
-from .registry import Source, get_source
 
 logger = logging.getLogger(__name__)
 
@@ -28,18 +25,8 @@ class FetchError(Exception):
         self.status = status
 
 
-def fetch_source_bytes(
-    key: str,
-    *,
-    registry_path: Path | None = None,
-) -> tuple[Source, bytes]:
-    """Download one registry source into memory without touching the disk."""
-    source = get_source(key, registry_path)
-    return source, fetch_url(source.url)
-
-
 def fetch_url(url: str) -> bytes:
-    """Download url into memory with no cache files or revalidation."""
+    """Download url into memory."""
     try:
         with urlopen(
             Request(_quote_url(url), headers={"User-Agent": USER_AGENT}), timeout=30

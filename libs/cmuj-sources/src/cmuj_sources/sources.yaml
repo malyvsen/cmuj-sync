@@ -6,8 +6,8 @@
 # - Record in `note`: the probe date, what the link text said, and which row
 #   is the group truth when the link text disagrees with the sheet headers.
 # - Move `current: true` to the new year's neurology-rozpis and
-#   rotation-matrix entries; `cmuj-sync` defaults follow the marker, so pass
-#   --key/--file to reach any non-current entry.
+#   rotation-matrix entries; `cmuj-sync run --year ...` syncs every current
+#   source for that year.
 sources:
   - key: master-index
     url: https://wl.cm.uj.edu.pl/dydaktyka/kierunek-lekarski

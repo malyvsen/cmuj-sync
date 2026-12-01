@@ -1,7 +1,7 @@
 [project]
 name = "cmuj-sync-cli"
 version = "0.1.0"
-description = "Console CLI wiring the single CMUJ to Google Calendar sync run."
+description = "Console CLI for the CMUJ to Google Calendar sync."
 requires-python = ">=3.15"
 dependencies = [
     "calendar-types",

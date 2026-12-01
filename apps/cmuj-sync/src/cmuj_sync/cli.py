@@ -10,7 +10,7 @@ from pathlib import Path
 from calendar_types import Event
 from cmuj_sources import FetchError, Source, fetch_url, list_sources
 from gcal_push import matches_group, push
-from schedule_parse import PARSERS_BY_KIND
+from schedule_parse import PARSERS
 
 logger = logging.getLogger(__name__)
 
@@ -30,33 +30,35 @@ def main(argv: list[str] | None = None) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True)
-    run = commands.add_parser("run", help="sync every parsable source for a study year")
-    run.add_argument("--year", required=True)
-    run.add_argument("--group", required=True)
-    run.add_argument("--calendar-id", default="primary")
-    run.add_argument("--config-dir", type=Path, default=None)
-    run.add_argument("--dry-run", action="store_true")
-    run.set_defaults(func=run_run)
+    run_parser = commands.add_parser(
+        "run", help="sync every parsable source for a study year"
+    )
+    run_parser.add_argument("--year", required=True)
+    run_parser.add_argument("--group", required=True)
+    run_parser.add_argument("--calendar-id", default="primary")
+    run_parser.add_argument("--config-dir", type=Path, default=None)
+    run_parser.add_argument("--dry-run", action="store_true")
+    run_parser.set_defaults(func=run)
     return parser
 
 
-def run_run(args: argparse.Namespace) -> int:
-    sources = _resolve_run_sources(args.year)
+def run(args: argparse.Namespace) -> int:
+    sources = _resolve_sources(args.year)
     for source in sources:
         _ensure_known_group(source, args.group)
     events: list[Event] = []
     for source in sources:
         data = fetch_url(source.url)
-        events.extend(PARSERS_BY_KIND[source.kind](data, source))
+        events.extend(PARSERS[source.kind](data, source))
+    selected = [event for event in events if matches_group(event.group, args.group)]
     summary = push(
-        events,
+        selected,
         calendar_id=args.calendar_id,
         group=args.group,
         dry_run=args.dry_run,
         config_dir=args.config_dir,
     )
     if args.dry_run:
-        selected = [event for event in events if matches_group(event.group, args.group)]
         print(f"would upsert {len(selected)} events for group {args.group}")
     else:
         print(
@@ -66,7 +68,7 @@ def run_run(args: argparse.Namespace) -> int:
     return 0
 
 
-def _resolve_run_sources(year: str) -> list[Source]:
+def _resolve_sources(year: str) -> list[Source]:
     """Current parsable sources for one study year, failing fast on unknown years."""
     all_sources = list_sources()
     year_matches = [
@@ -76,7 +78,7 @@ def _resolve_run_sources(year: str) -> list[Source]:
         known = sorted({source.year for source in all_sources if source.year})
         known_display = ", ".join(known) if known else "none"
         raise ValueError(f"unknown year {year!r}: expected one of {known_display}")
-    return [source for source in year_matches if source.kind in PARSERS_BY_KIND]
+    return [source for source in year_matches if source.kind in PARSERS]
 
 
 def _ensure_known_group(source: Source, group: str) -> None:
