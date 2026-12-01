@@ -12,7 +12,7 @@ from urllib.parse import quote as urlquote
 from urllib.parse import urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 
-from .registry import get_source
+from .registry import Source, get_source
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +30,31 @@ class FetchError(Exception):
         super().__init__(message)
         self.url = url
         self.status = status
+
+
+def fetch_source_bytes(
+    key: str,
+    *,
+    registry_path: Path | None = None,
+) -> tuple[Source, bytes]:
+    """Download one registry source into memory without touching the disk cache."""
+    source = get_source(key, registry_path)
+    return source, fetch_url(source.url)
+
+
+def fetch_url(url: str) -> bytes:
+    """Download url into memory with no cache files or revalidation."""
+    try:
+        with urlopen(
+            Request(_quote_url(url), headers={"User-Agent": USER_AGENT}), timeout=30
+        ) as response:
+            return response.read()
+    except HTTPError as error:
+        logger.error("fetch failed: %s (HTTP %s)", url, error.code)
+        raise FetchError(url, error.code) from error
+    except URLError as error:
+        logger.error("fetch failed: %s (%s)", url, error.reason)
+        raise FetchError(url, None) from error
 
 
 def fetch_source(

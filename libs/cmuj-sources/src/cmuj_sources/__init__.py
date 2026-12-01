@@ -5,6 +5,8 @@ from .download import (
     FetchError,
     fetch,
     fetch_source,
+    fetch_source_bytes,
+    fetch_url,
     find_cached,
 )
 from .registry import Source, get_source, list_sources
@@ -15,6 +17,8 @@ __all__ = [
     "Source",
     "fetch",
     "fetch_source",
+    "fetch_source_bytes",
+    "fetch_url",
     "find_cached",
     "get_source",
     "list_sources",
