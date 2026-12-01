@@ -5,9 +5,9 @@
 #   and each department page for its new Rozpis file.
 # - Record in `note`: the probe date, what the link text said, and which row
 #   is the group truth when the link text disagrees with the sheet headers.
-# - Move `current: true` to the new year's neurology-rozpis and
-#   rotation-matrix entries; `cmuj-sync run --year ...` syncs every current
-#   source for that year.
+# - Move `current: true` to the new year's entries; several entries of one
+#   kind may stay current when they cover different groups.
+#   `cmuj-sync run --year ...` syncs every current source covering the group.
 sources:
   - key: master-index
     url: https://wl.cm.uj.edu.pl/dydaktyka/kierunek-lekarski

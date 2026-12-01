@@ -12,7 +12,12 @@ from calendar_types import WARSAW_TZ, Event, SourceRef
 from cmuj_sources import Source
 from teaching_calendar import ascii_fold
 
-from .matrix import DEFAULT_BLOCK_HOURS, _resolve_hours
+from .shared import (
+    DEFAULT_BLOCK_HOURS,
+    academic_start_year,
+    check_file_groups,
+    resolve_hours,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +46,6 @@ WEEKDAYS = {
 }
 
 DEAN_PATTERN = re.compile(r"^\d+$")
-ACADEMIC_YEAR_PATTERN = re.compile(r"^(\d{4})/(\d{4})$")
 
 
 @dataclass(frozen=True)
@@ -68,11 +72,11 @@ def parse_chirurgia(data: bytes, source: Source) -> list[Event]:
     calendar is consulted; dates resolve straight from the academic year.
     """
     config = _ChirurgiaConfig(
-        block_hours=_resolve_hours(
+        block_hours=resolve_hours(
             source.block_hours, "block_hours", source.key, DEFAULT_BLOCK_HOURS
         )
     )
-    start_year = _academic_start_year(source)
+    start_year = academic_start_year(source)
     doc = pymupdf.open(stream=data)
     try:
         if not len(doc):
@@ -96,21 +100,10 @@ def parse_chirurgia(data: bytes, source: Source) -> list[Event]:
                 )
                 events.extend(table_events)
                 file_groups |= table_groups
-        if file_groups != set(source.groups):
-            raise ValueError(
-                f"source {source.key!r} groups {sorted(source.groups)} "
-                f"do not match file dean groups {sorted(file_groups)}"
-            )
+        check_file_groups(source, file_groups, "file dean groups")
         return sorted(events)
     finally:
         doc.close()
-
-
-def _academic_start_year(source: Source) -> int:
-    match = ACADEMIC_YEAR_PATTERN.fullmatch(source.academic_year)
-    if match is None or int(match.group(2)) != int(match.group(1)) + 1:
-        raise ValueError(f"source {source.key!r} has invalid academic year")
-    return int(match.group(1))
 
 
 def _table_events(

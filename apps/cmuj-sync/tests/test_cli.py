@@ -1,9 +1,12 @@
+import importlib
 import threading
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 
 import openpyxl
 import pytest
+from calendar_types import WARSAW_TZ, Event, SourceRef
 from cmuj_sources import Source
 
 from cmuj_sync import cli as cli_module
@@ -170,10 +173,6 @@ def test_run_rejects_unknown_group(monkeypatch, capsys):
 
 
 def test_run_skips_non_covering_sources(monkeypatch, capsys):
-    from datetime import datetime
-
-    from calendar_types import WARSAW_TZ, Event, SourceRef
-
     matrix = Source(
         key="matrix-iv",
         url="https://example.invalid/matrix.pdf",
@@ -232,8 +231,6 @@ def test_run_accepts_dean_parent_group(monkeypatch, capsys, stub_url):
 
 
 def test_run_upserts_through_fake_service(monkeypatch, capsys, stub_url):
-    import importlib
-
     push_module = importlib.import_module("gcal_push.push")
     stored = {}
     monkeypatch.setattr(

@@ -33,6 +33,7 @@ from teaching_calendar import (
 )
 
 from .matrix_colors import GROUP_PATTERN, color_assignments
+from .shared import DEFAULT_BLOCK_HOURS, check_file_groups, resolve_hours
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +43,6 @@ logger = logging.getLogger(__name__)
 # or override these, so sources without them parse exactly as before.
 DEFAULT_SYSTEM: TeachingSystem = "five_day"
 
-DEFAULT_BLOCK_HOURS = (8, 0, 13, 30)
 DEFAULT_AFTERNOON_HOURS = (14, 30, 16, 45)
 DEFAULT_LECTURE_HOURS = (14, 30, 16, 0)
 
@@ -58,7 +58,6 @@ SUBJECT_CODES = {
 }
 
 MULTIPLIER_PATTERN = re.compile(r"^(\d+)x(.+)$")
-HOURS_PATTERN = re.compile(r"^(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})$")
 
 NON_SUBJECT_LABELS = {
     "fakultety / zajęcia dowolne",
@@ -90,50 +89,20 @@ def _resolve_config(source: Source) -> _MatrixConfig:
             | {label.casefold() for label in source.session_labels}
         ),
         system=cast(TeachingSystem, source.teaching_system or DEFAULT_SYSTEM),
-        block_hours=_resolve_hours(
+        block_hours=resolve_hours(
             source.block_hours, "block_hours", source.key, DEFAULT_BLOCK_HOURS
         ),
-        afternoon_hours=_resolve_hours(
+        afternoon_hours=resolve_hours(
             source.afternoon_hours,
             "afternoon_hours",
             source.key,
             DEFAULT_AFTERNOON_HOURS,
         ),
-        lecture_hours=_resolve_hours(
+        lecture_hours=resolve_hours(
             source.lecture_hours, "lecture_hours", source.key, DEFAULT_LECTURE_HOURS
         ),
         lecture_fanout_all_groups=source.lecture_fanout_all_groups,
     )
-
-
-def _resolve_hours(
-    raw: str, field: str, key: str, default: tuple[int, int, int, int]
-) -> tuple[int, int, int, int]:
-    """Parse an optional "HH:MM-HH:MM" registry range, failing fast when malformed."""
-    if not raw:
-        return default
-    match = HOURS_PATTERN.match(raw.strip())
-    if match is None:
-        raise ValueError(
-            f"source {key!r} has invalid {field}: {raw!r} (expected 'HH:MM-HH:MM')"
-        )
-    start_hour, start_minute, end_hour, end_minute = (
-        int(match.group(1)),
-        int(match.group(2)),
-        int(match.group(3)),
-        int(match.group(4)),
-    )
-    if (
-        start_hour > 23
-        or end_hour > 23
-        or start_minute > 59
-        or end_minute > 59
-        or (end_hour, end_minute) <= (start_hour, start_minute)
-    ):
-        raise ValueError(
-            f"source {key!r} has invalid {field}: {raw!r} (expected 'HH:MM-HH:MM')"
-        )
-    return (start_hour, start_minute, end_hour, end_minute)
 
 
 @dataclass(frozen=True)
@@ -185,11 +154,7 @@ def _validate_groups(
         for row in grid.rows
         if row and _is_group_label(row[0])
     }
-    if file_groups != set(source.groups):
-        raise ValueError(
-            f"source {source.key!r} groups {sorted(source.groups)} "
-            f"do not match matrix groups {sorted(file_groups)}"
-        )
+    check_file_groups(source, file_groups, "matrix groups")
 
 
 def _is_group_label(value: str | None) -> bool:

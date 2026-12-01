@@ -193,7 +193,7 @@ def test_current_marker_defaults_to_false(tmp_path):
     assert source.current is False
 
 
-def test_duplicate_current_kind_rejected(tmp_path):
+def test_duplicate_current_scope_rejected(tmp_path):
     path = write_registry(
         tmp_path,
         "sources:\n"
@@ -257,6 +257,21 @@ def test_rejects_escaping_file_url(tmp_path):
         "sources:\n"
         "  - key: x\n"
         "    url: file:data/../../secret.xlsx\n"
+        "    kind: neurology-rozpis\n"
+        '    academic_year: "2026/2027"\n'
+        '    year: "IV"\n'
+        "    groups: [8A]\n",
+    )
+    with pytest.raises(ValueError, match="non-portable"):
+        list_sources(path)
+
+
+def test_rejects_file_url_outside_data(tmp_path):
+    path = write_registry(
+        tmp_path,
+        "sources:\n"
+        "  - key: x\n"
+        "    url: file:other/rozpis.xlsx\n"
         "    kind: neurology-rozpis\n"
         '    academic_year: "2026/2027"\n'
         '    year: "IV"\n'

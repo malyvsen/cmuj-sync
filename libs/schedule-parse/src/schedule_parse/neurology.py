@@ -14,6 +14,8 @@ from cmuj_sources import Source
 from openpyxl.cell.cell import Cell
 from openpyxl.worksheet.worksheet import Worksheet
 
+from .shared import academic_start_year, check_file_groups
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_SUBJECT = "Neurologia"
@@ -43,20 +45,13 @@ class _Header:
 
 def parse_neurology_rozpis(data: bytes, source: Source) -> list[Event]:
     """Parse one department Rozpis workbook into one event per non-empty cell."""
-    start_year = _academic_start_year(source)
+    start_year = academic_start_year(source)
     workbook = openpyxl.load_workbook(io.BytesIO(data), data_only=True)
     try:
         sheet, headers = _find_headers(workbook, source, start_year)
         return sorted(_read_events(sheet, source, headers, start_year))
     finally:
         workbook.close()
-
-
-def _academic_start_year(source: Source) -> int:
-    match = re.fullmatch(r"(\d{4})/(\d{4})", source.academic_year)
-    if match is None or int(match.group(2)) != int(match.group(1)) + 1:
-        raise ValueError(f"source {source.key!r} has invalid academic year")
-    return int(match.group(1))
 
 
 def _find_headers(
@@ -97,11 +92,7 @@ def _read_headers(sheet: Worksheet, source: Source, start_year: int) -> list[_He
     if not headers:
         return []
     covered = set().union(*(set(header.subgroup_columns) for header in headers))
-    if covered != set(source.groups):
-        raise ValueError(
-            f"source {source.key!r} groups {sorted(source.groups)} "
-            f"do not match sheet {sheet.title!r}: blocks cover {sorted(covered)}"
-        )
+    check_file_groups(source, covered, f"sheet {sheet.title!r}: blocks cover")
     return headers
 
 
@@ -383,9 +374,9 @@ def _typeless_kind(
 ) -> str | None:
     """Kind for rows without a class type, loud on anything unexpected.
 
-    The WL 1-2 file marks a subgroup joining other WL groups' exercises with a
-    note ("ĆWICZEŃ / Z INNYMI GRUPAMI WL") instead of a class type, and BRAK
-    marks an explicit absence. Anything else without a type is malformed.
+    A subgroup cell may name the kind itself instead of the type column: a
+    join note ("ĆWICZEŃ / Z INNYMI GRUPAMI WL") reads as exercises, while
+    BRAK marks an explicit absence. Anything else without a type is malformed.
     """
     texts = [
         str(cell).strip()

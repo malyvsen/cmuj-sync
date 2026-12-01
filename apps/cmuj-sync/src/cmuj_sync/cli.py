@@ -44,9 +44,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 def run(args: argparse.Namespace) -> int:
     sources = _resolve_sources(args.year)
-    covering = [source for source in sources if _covers_group(source, args.group)]
+    covering: list[Source] = []
     for source in sources:
-        if source not in covering:
+        if _covers_group(source, args.group):
+            covering.append(source)
+        else:
             logger.info(
                 "skipping source %s: group %s not covered",
                 source.key,

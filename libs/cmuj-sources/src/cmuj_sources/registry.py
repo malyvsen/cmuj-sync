@@ -41,9 +41,10 @@ class Source:
     note: str = ""
     year: str = ""
     subject: str = ""
-    # Exactly one source per kind may be current; CLI defaults follow the marker.
+    # Several sources of one kind may be current at once when they cover
+    # different groups; at most one is current per (kind, year, groups) scope.
     current: bool = False
-    # Rotation-matrix overrides; empty means the parser's built-in defaults.
+    # Per-format overrides; empty means the parser's built-in defaults.
     subject_codes: dict[str, str] = field(default_factory=dict)
     session_labels: tuple[str, ...] = ()
     teaching_system: str = ""
@@ -165,16 +166,18 @@ def _parse_entry(entry: Any) -> Source:
 
 
 def _check_url(key: str, url: str) -> None:
-    """Accept downloads plus repo-root-relative local files; nothing else."""
+    """Accept downloads plus data/-relative local files; nothing else."""
     if url.startswith(("http://", "https://")):
         return
     if url.startswith("file:"):
         relative = url[len("file:") :]
+        parts = PurePosixPath(relative).parts
         if (
             not relative
             or relative.startswith(("/", "\\"))
             or urlsplit(url).netloc
-            or ".." in PurePosixPath(relative).parts
+            or ".." in parts
+            or parts[0] != "data"
         ):
             raise ValueError(
                 f"source {key!r} has non-portable file: url "

@@ -14,7 +14,7 @@ from calendar_types import WARSAW_TZ, Event, SourceRef, TeachingCalendar, Teachi
 from cmuj_sources import Source
 from teaching_calendar import load_default_calendar, week_dates
 
-from .matrix import DEFAULT_BLOCK_HOURS, _resolve_hours
+from .shared import DEFAULT_BLOCK_HOURS, check_file_groups, resolve_hours
 
 logger = logging.getLogger(__name__)
 
@@ -120,11 +120,7 @@ def parse_interna(data: bytes, source: Source) -> list[Event]:
                 )
                 events.extend(table_events)
                 file_groups |= table_groups
-        if file_groups != set(source.groups):
-            raise ValueError(
-                f"source {source.key!r} groups {sorted(source.groups)} "
-                f"do not match file dean groups {sorted(file_groups)}"
-            )
+        check_file_groups(source, file_groups, "file dean groups")
         return sorted(events)
     finally:
         doc.close()
@@ -135,7 +131,7 @@ def _resolve_config(source: Source) -> _InternaConfig:
     return _InternaConfig(
         subjects=dict(source.subject_codes),
         system=cast(TeachingSystem, source.teaching_system or DEFAULT_SYSTEM),
-        block_hours=_resolve_hours(
+        block_hours=resolve_hours(
             source.block_hours, "block_hours", source.key, DEFAULT_BLOCK_HOURS
         ),
     )
