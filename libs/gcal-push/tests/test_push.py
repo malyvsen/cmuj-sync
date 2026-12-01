@@ -43,13 +43,6 @@ class FakeEvents:
     def _private(self, event):
         return (event.get("extendedProperties") or {}).get("private", {})
 
-    def _find(self, stable_id):
-        return [
-            event
-            for event in self._service.store.values()
-            if self._private(event).get("cmujStableId") == stable_id
-        ]
-
     def list(
         self,
         calendarId,
@@ -61,19 +54,15 @@ class FakeEvents:
         self.calls.append("list")
         if privateExtendedProperty is not None:
             key, _, value = (privateExtendedProperty or "").partition("=")
-            if key == "cmujStableId":
-                return FakeRequest({"items": self._find(value)})
-            if key == "cmujGroup":
-                return FakeRequest(
-                    {
-                        "items": [
-                            event
-                            for event in self._service.store.values()
-                            if self._private(event).get("cmujGroup") == value
-                        ]
-                    }
-                )
-            return FakeRequest({"items": []})
+            return FakeRequest(
+                {
+                    "items": [
+                        event
+                        for event in self._service.store.values()
+                        if self._private(event).get(key) == value
+                    ]
+                }
+            )
         assert timeMin is not None and timeMax is not None
         start = datetime.fromisoformat(timeMin)
         end = datetime.fromisoformat(timeMax)
@@ -135,18 +124,23 @@ def test_matches_group_respects_subgroup_boundary():
 def test_push_inserts_then_skips_unchanged():
     service = FakeService()
     events = [make_event()]
-    first = push(events, "primary", "8A", dry_run=False, service=service)
+    first = push(events, "primary", "8A", "IV", dry_run=False, service=service)
     assert first == PushSummary(inserted=1, updated=0, unchanged=0)
-    second = push(events, "primary", "8A", dry_run=False, service=service)
+    second = push(events, "primary", "8A", "IV", dry_run=False, service=service)
     assert second == PushSummary(inserted=0, updated=0, unchanged=1)
     assert len(service.store) == 1
 
 
 def test_push_patches_changed_content():
     service = FakeService()
-    push([make_event()], "primary", "8A", dry_run=False, service=service)
+    push([make_event()], "primary", "8A", "IV", dry_run=False, service=service)
     summary = push(
-        [make_event(location="B3")], "primary", "8A", dry_run=False, service=service
+        [make_event(location="B3")],
+        "primary",
+        "8A",
+        "IV",
+        dry_run=False,
+        service=service,
     )
     assert summary == PushSummary(inserted=0, updated=1, unchanged=0)
     stored = next(iter(service.store.values()))
@@ -156,7 +150,7 @@ def test_push_patches_changed_content():
 def test_reupload_with_new_url_and_shifted_rows_updates_in_place():
     service = FakeService()
     old = make_event()
-    push([old], "primary", "8A", dry_run=False, service=service)
+    push([old], "primary", "8A", "IV", dry_run=False, service=service)
     assert len(service.store) == 1
     new = Event(
         title=old.title,
@@ -174,7 +168,7 @@ def test_reupload_with_new_url_and_shifted_rows_updates_in_place():
         description=old.description,
     )
     assert new.stable_id != old.stable_id
-    summary = push([new], "primary", "8A", dry_run=False, service=service)
+    summary = push([new], "primary", "8A", "IV", dry_run=False, service=service)
     assert summary == PushSummary(inserted=0, updated=1, unchanged=0)
     assert len(service.store) == 1
     stored = next(iter(service.store.values()))
@@ -183,7 +177,7 @@ def test_reupload_with_new_url_and_shifted_rows_updates_in_place():
 
 def test_genuinely_new_event_still_inserts():
     service = FakeService()
-    push([make_event()], "primary", "8A", dry_run=False, service=service)
+    push([make_event()], "primary", "8A", "IV", dry_run=False, service=service)
     later = Event(
         title="Neurologia seminarium: Nowy",
         start=datetime(2026, 10, 3, 10, 15, tzinfo=WARSAW_TZ),
@@ -193,7 +187,7 @@ def test_genuinely_new_event_still_inserts():
         year="IV",
         subject="Neurologia",
     )
-    summary = push([later], "primary", "8A", dry_run=False, service=service)
+    summary = push([later], "primary", "8A", "IV", dry_run=False, service=service)
     assert summary == PushSummary(inserted=1, updated=0, unchanged=0, deleted=1)
     assert len(service.store) == 1
     stored = next(iter(service.store.values()))
@@ -206,6 +200,7 @@ def test_push_filters_by_group():
         [make_event(group="8A"), make_event(group="8B")],
         "primary",
         "8A",
+        "IV",
         dry_run=False,
         service=service,
     )
@@ -215,7 +210,9 @@ def test_push_filters_by_group():
 def test_dry_run_makes_no_service_calls(caplog):
     service = FakeService()
     with caplog.at_level("INFO"):
-        summary = push([make_event()], "primary", "8A", dry_run=True, service=service)
+        summary = push(
+            [make_event()], "primary", "8A", "IV", dry_run=True, service=service
+        )
     assert summary == PushSummary(inserted=0, updated=0, unchanged=0)
     assert service.calls == []
     assert service.store == {}
@@ -232,16 +229,16 @@ def test_missing_secrets_raises_helpfully(monkeypatch, tmp_path):
 def test_stale_orphan_deleted_same_id_kept():
     service = FakeService()
     wanted = make_event()
-    push([wanted], "primary", "8A", dry_run=False, service=service)
+    push([wanted], "primary", "8A", "IV", dry_run=False, service=service)
     orphan = dataclasses.replace(
         wanted,
         title="Neurologia seminarium: Stare",
         start=datetime(2026, 10, 4, 10, 15, tzinfo=WARSAW_TZ),
         end=datetime(2026, 10, 4, 11, 45, tzinfo=WARSAW_TZ),
     )
-    push([orphan], "primary", "8A", dry_run=False, service=service)
+    push([orphan], "primary", "8A", "IV", dry_run=False, service=service)
     assert len(service.store) == 1
-    summary = push([wanted], "primary", "8A", dry_run=False, service=service)
+    summary = push([wanted], "primary", "8A", "IV", dry_run=False, service=service)
     assert summary == PushSummary(inserted=1, updated=0, unchanged=0, deleted=1)
     assert len(service.store) == 1
     stored = next(iter(service.store.values()))
@@ -251,15 +248,15 @@ def test_stale_orphan_deleted_same_id_kept():
 def test_stale_delete_skips_other_group_and_user_events():
     service = FakeService()
     wanted = make_event(group="8A")
-    push([wanted], "primary", "8A", dry_run=False, service=service)
+    push([wanted], "primary", "8A", "IV", dry_run=False, service=service)
     other_group = make_event(group="8B")
-    push([other_group], "primary", "8B", dry_run=False, service=service)
+    push([other_group], "primary", "8B", "IV", dry_run=False, service=service)
     service.store["user-1"] = {
         "id": "user-1",
         "summary": "Dentist",
         "start": {"dateTime": wanted.start.isoformat()},
     }
-    summary = push([wanted], "primary", "8A", dry_run=False, service=service)
+    summary = push([wanted], "primary", "8A", "IV", dry_run=False, service=service)
     assert summary.deleted == 0
     assert "user-1" in service.store
     assert any(
@@ -271,7 +268,7 @@ def test_stale_delete_skips_other_group_and_user_events():
 def test_reupload_patches_instead_of_delete_and_insert():
     service = FakeService()
     old = make_event()
-    push([old], "primary", "8A", dry_run=False, service=service)
+    push([old], "primary", "8A", "IV", dry_run=False, service=service)
     new = Event(
         title=old.title,
         start=old.start,
@@ -288,7 +285,7 @@ def test_reupload_patches_instead_of_delete_and_insert():
         description=old.description,
     )
     service.calls.clear()
-    summary = push([new], "primary", "8A", dry_run=False, service=service)
+    summary = push([new], "primary", "8A", "IV", dry_run=False, service=service)
     assert summary == PushSummary(inserted=0, updated=1, unchanged=0, deleted=0)
     assert "delete" not in service.calls
     assert len(service.store) == 1
