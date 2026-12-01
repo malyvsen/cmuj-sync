@@ -64,6 +64,7 @@ def run(args: argparse.Namespace) -> int:
         data = fetch_url(source.url)
         events.extend(PARSERS[source.kind](data, source))
     selected = [event for event in events if matches_group(event.group, args.group)]
+    selected = _drop_overlapped_matrix_placeholders(selected, covering)
     summary = push(
         selected,
         calendar_id=args.calendar_id,
@@ -106,6 +107,44 @@ def _covers_group(source: Source, group: str) -> bool:
         group == known or matches_group(known, group) or matches_group(group, known)
         for known in source.groups
     )
+
+
+def _drop_overlapped_matrix_placeholders(
+    selected: list[Event], covering: list[Source]
+) -> list[Event]:
+    """Drop matrix placeholders overlapped in time by a detail override.
+
+    Override sources (neurology/interna/chirurgia) carry the authoritative
+    per-day detail; their ``[start, end)`` overlap alone suppresses a matrix
+    block, so partial (Neurologia 8:30 inside matrix 8:00-13:30) and exact
+    (Interna/Chirurgia 8:00-13:30) overlaps both go. Non-overlapping matrix
+    blocks (afternoon sessions, Monday e-learning) never overlap and survive.
+    """
+    kinds = {source.url: source.kind for source in covering}
+    overrides = [
+        event
+        for event in selected
+        if kinds.get(event.source_ref.url) != "rotation-matrix"
+    ]
+    if not overrides:
+        return selected
+    kept: list[Event] = []
+    for event in selected:
+        if kinds.get(event.source_ref.url) != "rotation-matrix":
+            kept.append(event)
+            continue
+        if any(
+            event.start < override.end and override.start < event.end
+            for override in overrides
+        ):
+            logger.info(
+                "dropping overlapped matrix placeholder %s (%s)",
+                event.title,
+                event.start.isoformat(),
+            )
+            continue
+        kept.append(event)
+    return kept
 
 
 if __name__ == "__main__":

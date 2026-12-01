@@ -238,3 +238,80 @@ def test_run_upserts_through_fake_service(monkeypatch, capsys, stub_url):
     assert main(["run", "--year", "IV", "--group", "8A"]) == 0
     assert len(stored) == 4
     assert "inserted=4" in capsys.readouterr().out
+
+
+def test_run_suppresses_overlapped_matrix_placeholders(monkeypatch, capsys):
+    matrix = Source(
+        key="matrix-iv",
+        url="https://example.invalid/matrix.pdf",
+        kind="rotation-matrix",
+        academic_year="2026/2027",
+        year="IV",
+        groups=(),
+        current=True,
+    )
+    neuro = Source(
+        key="neuro-wl-8-11",
+        url="https://example.invalid/rozpis.xlsx",
+        kind="neurology-rozpis",
+        academic_year="2026/2027",
+        year="IV",
+        groups=GROUPS,
+        current=True,
+    )
+    monkeypatch.setattr(cli_module, "list_sources", lambda: [matrix, neuro])
+    monkeypatch.setattr(cli_module, "fetch_url", lambda url: b"data")
+
+    def matrix_events(data, source):
+        assert source.key == "matrix-iv"
+        return [
+            Event(
+                title="Neurologia (blok 8A)",
+                start=datetime(2026, 10, 6, 8, 0, tzinfo=WARSAW_TZ),
+                end=datetime(2026, 10, 6, 13, 30, tzinfo=WARSAW_TZ),
+                source_ref=SourceRef(url=matrix.url),
+                group="8A",
+                year="IV",
+                subject="Neurologia",
+            ),
+            Event(
+                title="Evidence-based medicine (blok 8A)",
+                start=datetime(2026, 10, 6, 14, 30, tzinfo=WARSAW_TZ),
+                end=datetime(2026, 10, 6, 16, 45, tzinfo=WARSAW_TZ),
+                source_ref=SourceRef(url=matrix.url),
+                group="8A",
+                year="IV",
+                subject="Evidence-based medicine",
+            ),
+            Event(
+                title="Neurologia (blok 8A)",
+                start=datetime(2026, 10, 7, 8, 0, tzinfo=WARSAW_TZ),
+                end=datetime(2026, 10, 7, 13, 30, tzinfo=WARSAW_TZ),
+                source_ref=SourceRef(url=matrix.url),
+                group="8A",
+                year="IV",
+                subject="Neurologia",
+            ),
+        ]
+
+    def neuro_events(data, source):
+        assert source.key == "neuro-wl-8-11"
+        return [
+            Event(
+                title="Neurologia seminarium: Temat",
+                start=datetime(2026, 10, 6, 8, 30, tzinfo=WARSAW_TZ),
+                end=datetime(2026, 10, 6, 10, 0, tzinfo=WARSAW_TZ),
+                source_ref=SourceRef(url=neuro.url),
+                group="8A",
+                year="IV",
+                subject="Neurologia",
+            ),
+        ]
+
+    monkeypatch.setattr(
+        cli_module,
+        "PARSERS",
+        {"rotation-matrix": matrix_events, "neurology-rozpis": neuro_events},
+    )
+    assert main(["run", "--year", "IV", "--group", "8A", "--dry-run"]) == 0
+    assert "would upsert 3 events for group 8A" in capsys.readouterr().out
