@@ -54,17 +54,14 @@ class FakeEvents:
     ):
         self.calls.append("list")
         self._service.used_calendar_ids.append(calendarId)
+        items = list(self._service.store.values())
         if privateExtendedProperty is not None:
             key, _, value = (privateExtendedProperty or "").partition("=")
-            return FakeRequest(
-                {
-                    "items": [
-                        event
-                        for event in self._service.store.values()
-                        if self._private(event).get(key) == value
-                    ]
-                }
-            )
+            items = [event for event in items if self._private(event).get(key) == value]
+            if timeMin is not None:
+                cutoff = datetime.fromisoformat(timeMin)
+                items = [event for event in items if _stored_end(event) > cutoff]
+            return FakeRequest({"items": items})
         assert timeMin is not None and timeMax is not None
         start = datetime.fromisoformat(timeMin)
         end = datetime.fromisoformat(timeMax)
@@ -72,7 +69,7 @@ class FakeEvents:
             {
                 "items": [
                     event
-                    for event in self._service.store.values()
+                    for event in items
                     if start <= datetime.fromisoformat(event["start"]["dateTime"]) < end
                 ]
             }
@@ -151,6 +148,17 @@ class FakeService:
         return FakeCalendars(self)
 
 
+def _stored_end(event) -> datetime:
+    """End of a stored fake entry; missing ends sort as never-ending."""
+    raw = (event.get("end") or {}).get("dateTime")
+    if raw is None:
+        return datetime.max.replace(tzinfo=WARSAW_TZ)
+    return datetime.fromisoformat(raw)
+
+
+NOW = datetime(2026, 9, 1, 12, 0, tzinfo=WARSAW_TZ)
+
+
 def test_matches_group_covers_parent_and_subgroups():
     assert matches_group("8A", "8A")
     assert matches_group("8", "8A")
@@ -170,16 +178,28 @@ def test_matches_group_respects_subgroup_boundary():
 def test_push_inserts_then_skips_unchanged():
     service = FakeService()
     events = [make_event()]
-    first = push(events, "explicit-id", "8A", "IV", dry_run=False, service=service)
+    first = push(
+        events, "explicit-id", "8A", "IV", dry_run=False, service=service, now=NOW
+    )
     assert first == PushSummary(inserted=1, updated=0, unchanged=0)
-    second = push(events, "explicit-id", "8A", "IV", dry_run=False, service=service)
+    second = push(
+        events, "explicit-id", "8A", "IV", dry_run=False, service=service, now=NOW
+    )
     assert second == PushSummary(inserted=0, updated=0, unchanged=1)
     assert len(service.store) == 1
 
 
 def test_push_patches_changed_content():
     service = FakeService()
-    push([make_event()], "explicit-id", "8A", "IV", dry_run=False, service=service)
+    push(
+        [make_event()],
+        "explicit-id",
+        "8A",
+        "IV",
+        dry_run=False,
+        service=service,
+        now=NOW,
+    )
     summary = push(
         [make_event(location="B3")],
         "explicit-id",
@@ -187,6 +207,7 @@ def test_push_patches_changed_content():
         "IV",
         dry_run=False,
         service=service,
+        now=NOW,
     )
     assert summary == PushSummary(inserted=0, updated=1, unchanged=0)
     stored = next(iter(service.store.values()))
@@ -196,7 +217,7 @@ def test_push_patches_changed_content():
 def test_reupload_with_new_url_and_shifted_rows_updates_in_place():
     service = FakeService()
     old = make_event()
-    push([old], "explicit-id", "8A", "IV", dry_run=False, service=service)
+    push([old], "explicit-id", "8A", "IV", dry_run=False, service=service, now=NOW)
     assert len(service.store) == 1
     new = Event(
         title=old.title,
@@ -214,7 +235,9 @@ def test_reupload_with_new_url_and_shifted_rows_updates_in_place():
         description=old.description,
     )
     assert new.stable_id != old.stable_id
-    summary = push([new], "explicit-id", "8A", "IV", dry_run=False, service=service)
+    summary = push(
+        [new], "explicit-id", "8A", "IV", dry_run=False, service=service, now=NOW
+    )
     assert summary == PushSummary(inserted=0, updated=1, unchanged=0)
     assert len(service.store) == 1
     stored = next(iter(service.store.values()))
@@ -223,7 +246,15 @@ def test_reupload_with_new_url_and_shifted_rows_updates_in_place():
 
 def test_genuinely_new_event_still_inserts():
     service = FakeService()
-    push([make_event()], "explicit-id", "8A", "IV", dry_run=False, service=service)
+    push(
+        [make_event()],
+        "explicit-id",
+        "8A",
+        "IV",
+        dry_run=False,
+        service=service,
+        now=NOW,
+    )
     later = Event(
         title="Neurologia seminarium: Nowy",
         start=datetime(2026, 10, 3, 10, 15, tzinfo=WARSAW_TZ),
@@ -233,7 +264,9 @@ def test_genuinely_new_event_still_inserts():
         year="IV",
         subject="Neurologia",
     )
-    summary = push([later], "explicit-id", "8A", "IV", dry_run=False, service=service)
+    summary = push(
+        [later], "explicit-id", "8A", "IV", dry_run=False, service=service, now=NOW
+    )
     assert summary == PushSummary(inserted=1, updated=0, unchanged=0, deleted=1)
     assert len(service.store) == 1
     stored = next(iter(service.store.values()))
@@ -249,6 +282,7 @@ def test_push_filters_by_group():
         "IV",
         dry_run=False,
         service=service,
+        now=NOW,
     )
     assert len(service.store) == 1
 
@@ -257,7 +291,13 @@ def test_dry_run_makes_no_service_calls(caplog):
     service = FakeService()
     with caplog.at_level("INFO"):
         summary = push(
-            [make_event()], "explicit-id", "8A", "IV", dry_run=True, service=service
+            [make_event()],
+            "explicit-id",
+            "8A",
+            "IV",
+            dry_run=True,
+            service=service,
+            now=NOW,
         )
     assert summary == PushSummary(inserted=0, updated=0, unchanged=0)
     assert service.calls == []
@@ -275,16 +315,18 @@ def test_missing_secrets_raises_helpfully(monkeypatch, tmp_path):
 def test_stale_orphan_deleted_same_id_kept():
     service = FakeService()
     wanted = make_event()
-    push([wanted], "explicit-id", "8A", "IV", dry_run=False, service=service)
+    push([wanted], "explicit-id", "8A", "IV", dry_run=False, service=service, now=NOW)
     orphan = dataclasses.replace(
         wanted,
         title="Neurologia seminarium: Stare",
         start=datetime(2026, 10, 4, 10, 15, tzinfo=WARSAW_TZ),
         end=datetime(2026, 10, 4, 11, 45, tzinfo=WARSAW_TZ),
     )
-    push([orphan], "explicit-id", "8A", "IV", dry_run=False, service=service)
+    push([orphan], "explicit-id", "8A", "IV", dry_run=False, service=service, now=NOW)
     assert len(service.store) == 1
-    summary = push([wanted], "explicit-id", "8A", "IV", dry_run=False, service=service)
+    summary = push(
+        [wanted], "explicit-id", "8A", "IV", dry_run=False, service=service, now=NOW
+    )
     assert summary == PushSummary(inserted=1, updated=0, unchanged=0, deleted=1)
     assert len(service.store) == 1
     stored = next(iter(service.store.values()))
@@ -294,15 +336,25 @@ def test_stale_orphan_deleted_same_id_kept():
 def test_stale_delete_skips_other_group_and_user_events():
     service = FakeService()
     wanted = make_event(group="8A")
-    push([wanted], "explicit-id", "8A", "IV", dry_run=False, service=service)
+    push([wanted], "explicit-id", "8A", "IV", dry_run=False, service=service, now=NOW)
     other_group = make_event(group="8B")
-    push([other_group], "explicit-id", "8B", "IV", dry_run=False, service=service)
+    push(
+        [other_group],
+        "explicit-id",
+        "8B",
+        "IV",
+        dry_run=False,
+        service=service,
+        now=NOW,
+    )
     service.store["user-1"] = {
         "id": "user-1",
         "summary": "Dentist",
         "start": {"dateTime": wanted.start.isoformat()},
     }
-    summary = push([wanted], "explicit-id", "8A", "IV", dry_run=False, service=service)
+    summary = push(
+        [wanted], "explicit-id", "8A", "IV", dry_run=False, service=service, now=NOW
+    )
     assert summary.deleted == 0
     assert "user-1" in service.store
     assert any(
@@ -314,7 +366,7 @@ def test_stale_delete_skips_other_group_and_user_events():
 def test_reupload_patches_instead_of_delete_and_insert():
     service = FakeService()
     old = make_event()
-    push([old], "explicit-id", "8A", "IV", dry_run=False, service=service)
+    push([old], "explicit-id", "8A", "IV", dry_run=False, service=service, now=NOW)
     new = Event(
         title=old.title,
         start=old.start,
@@ -331,7 +383,9 @@ def test_reupload_patches_instead_of_delete_and_insert():
         description=old.description,
     )
     service.calls.clear()
-    summary = push([new], "explicit-id", "8A", "IV", dry_run=False, service=service)
+    summary = push(
+        [new], "explicit-id", "8A", "IV", dry_run=False, service=service, now=NOW
+    )
     assert summary == PushSummary(inserted=0, updated=1, unchanged=0, deleted=0)
     assert "delete" not in service.calls
     assert len(service.store) == 1
@@ -372,7 +426,9 @@ def test_ensure_calendar_paginates():
 
 def test_push_with_none_resolves_once():
     service = FakeService(calendar_pages=[[{"id": "cmuj-id", "summary": "CMUJ"}]])
-    summary = push([make_event()], None, "8A", "IV", dry_run=False, service=service)
+    summary = push(
+        [make_event()], None, "8A", "IV", dry_run=False, service=service, now=NOW
+    )
     assert summary == PushSummary(inserted=1, updated=0, unchanged=0)
     assert service.calls.count("calendarList.list") == 1
     assert "calendars.insert" not in service.calls
@@ -383,7 +439,13 @@ def test_push_with_none_resolves_once():
 def test_push_explicit_id_bypasses_lookup():
     service = FakeService()
     summary = push(
-        [make_event()], "explicit-id", "8A", "IV", dry_run=False, service=service
+        [make_event()],
+        "explicit-id",
+        "8A",
+        "IV",
+        dry_run=False,
+        service=service,
+        now=NOW,
     )
     assert summary == PushSummary(inserted=1, updated=0, unchanged=0)
     assert "calendarList.list" not in service.calls
@@ -394,7 +456,9 @@ def test_push_explicit_id_bypasses_lookup():
 def test_dry_run_with_none_makes_no_service_calls(caplog):
     service = FakeService()
     with caplog.at_level("INFO"):
-        summary = push([make_event()], None, "8A", "IV", dry_run=True, service=service)
+        summary = push(
+            [make_event()], None, "8A", "IV", dry_run=True, service=service, now=NOW
+        )
     assert summary == PushSummary(inserted=0, updated=0, unchanged=0)
     assert service.calls == []
     assert service.used_calendar_ids == []
@@ -445,3 +509,120 @@ def test_narrow_scope_token_forces_reauth(monkeypatch, tmp_path):
     monkeypatch.setattr(auth_module, "build", lambda *args, **kwargs: "service")
     assert auth_module.get_service() == "service"
     assert flow_calls == [["https://www.googleapis.com/auth/calendar"]]
+
+
+AFTER_END = datetime(2026, 10, 3, 12, 0, tzinfo=WARSAW_TZ)
+MID_EVENT = datetime(2026, 10, 2, 11, 0, tzinfo=WARSAW_TZ)
+
+
+def test_naive_now_fails_fast():
+    service = FakeService()
+    with pytest.raises(ValueError, match="timezone-aware"):
+        push(
+            [make_event()],
+            "explicit-id",
+            "8A",
+            "IV",
+            dry_run=False,
+            service=service,
+            now=datetime(2026, 9, 1, 12, 0),
+        )
+
+
+def test_past_event_skipped_without_insert_or_patch():
+    service = FakeService()
+    summary = push(
+        [make_event()],
+        "explicit-id",
+        "8A",
+        "IV",
+        dry_run=False,
+        service=service,
+        now=AFTER_END,
+    )
+    assert summary == PushSummary(inserted=0, updated=0, unchanged=0, deleted=0)
+    assert service.store == {}
+    assert "insert" not in service.calls
+    assert "patch" not in service.calls
+
+
+def test_ongoing_event_still_upserts():
+    service = FakeService()
+    summary = push(
+        [make_event()],
+        "explicit-id",
+        "8A",
+        "IV",
+        dry_run=False,
+        service=service,
+        now=MID_EVENT,
+    )
+    assert summary == PushSummary(inserted=1, updated=0, unchanged=0, deleted=0)
+    assert len(service.store) == 1
+
+
+def test_past_orphan_never_deleted():
+    service = FakeService()
+    orphan = make_event()
+    push([orphan], "explicit-id", "8A", "IV", dry_run=False, service=service, now=NOW)
+    future = dataclasses.replace(
+        orphan,
+        title="Neurologia seminarium: Przyszlosc",
+        start=datetime(2026, 10, 4, 10, 15, tzinfo=WARSAW_TZ),
+        end=datetime(2026, 10, 4, 11, 45, tzinfo=WARSAW_TZ),
+    )
+    summary = push(
+        [future],
+        "explicit-id",
+        "8A",
+        "IV",
+        dry_run=False,
+        service=service,
+        now=AFTER_END,
+    )
+    assert summary == PushSummary(inserted=1, updated=0, unchanged=0, deleted=0)
+    assert len(service.store) == 2
+
+
+def test_future_orphan_still_deleted():
+    service = FakeService()
+    push(
+        [make_event()],
+        "explicit-id",
+        "8A",
+        "IV",
+        dry_run=False,
+        service=service,
+        now=NOW,
+    )
+    assert len(service.store) == 1
+    summary = push(
+        [], "explicit-id", "8A", "IV", dry_run=False, service=service, now=NOW
+    )
+    assert summary == PushSummary(inserted=0, updated=0, unchanged=0, deleted=1)
+    assert service.store == {}
+
+
+def test_dry_run_counts_only_future(caplog):
+    service = FakeService()
+    past = make_event(title="Neurologia seminarium: Przeszlosc")
+    future = dataclasses.replace(
+        past,
+        title="Neurologia seminarium: Przyszlosc",
+        start=datetime(2026, 10, 4, 10, 15, tzinfo=WARSAW_TZ),
+        end=datetime(2026, 10, 4, 11, 45, tzinfo=WARSAW_TZ),
+    )
+    with caplog.at_level("INFO"):
+        summary = push(
+            [past, future],
+            "explicit-id",
+            "8A",
+            "IV",
+            dry_run=True,
+            service=service,
+            now=AFTER_END,
+        )
+    assert summary == PushSummary(inserted=0, updated=0, unchanged=0)
+    assert service.calls == []
+    assert "Przyszlosc" in caplog.text
+    assert "Przeszlosc" not in caplog.text

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import logging
 from dataclasses import dataclass
+from datetime import date, datetime, time
 from typing import Any
 
 from calendar_types import WARSAW_TZ, Event
@@ -54,6 +55,8 @@ def push(
     year: str,
     dry_run: bool,
     service: Any = None,
+    *,
+    now: datetime | None = None,
 ) -> PushSummary:
     """Filter events by group, insert-or-patch them, then delete orphans.
 
@@ -62,8 +65,16 @@ def push(
     request can list and delete exactly its own orphans. A ``None`` calendar
     id resolves to the auto-managed ``CMUJ`` calendar; an explicit id is
     used verbatim with no lookup.
+
+    Only events that have not ended yet (``end > now``) are touched; past
+    history is never inserted, patched, or deleted.
     """
-    selected = [event for event in events if matches_group(event.group, group)]
+    current = _resolve_now(now)
+    selected = [
+        event
+        for event in events
+        if matches_group(event.group, group) and event.end > current
+    ]
     if dry_run:
         for event in selected:
             logger.info("would upsert %s (%s)", event.title, event.start.isoformat())
@@ -80,7 +91,7 @@ def push(
             updated += 1
         else:
             unchanged += 1
-    deleted = _delete_stale(service, resolved, group, year, selected)
+    deleted = _delete_stale(service, resolved, group, year, selected, current)
     return PushSummary(
         inserted=inserted, updated=updated, unchanged=unchanged, deleted=deleted
     )
@@ -109,6 +120,15 @@ def ensure_calendar(service: Any, name: str = DEFAULT_CALENDAR_NAME) -> str:
         .execute()
     )
     return created["id"]
+
+
+def _resolve_now(now: datetime | None) -> datetime:
+    """Real Warsaw clock by default; tests pin it with a tz-aware value."""
+    if now is None:
+        return datetime.now(WARSAW_TZ)
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("now must be timezone-aware")
+    return now
 
 
 def _upsert(
@@ -194,6 +214,7 @@ def _delete_stale(
     request_group: str,
     request_year: str,
     selected: list[Event],
+    now: datetime,
 ) -> int:
     """Delete previously pushed request events missing from the wanted set.
 
@@ -202,7 +223,8 @@ def _delete_stale(
     year check keeps other years. Untagged events predate group/year tagging
     and are collected too, so one re-push migrates them. Runs after the
     upsert loop so re-upload identity changes patch in place instead of
-    delete-plus-insert.
+    delete-plus-insert. Events that already ended are never deleted, and the
+    ``timeMin`` bound keeps them off the listing in the first place.
     """
     wanted = {event.stable_id for event in selected}
     deleted = 0
@@ -211,13 +233,16 @@ def _delete_stale(
         kwargs: dict[str, Any] = {
             "calendarId": calendar_id,
             "privateExtendedProperty": f"{GROUP_KEY}={request_group}",
-            "fields": "items(id,extendedProperties),nextPageToken",
+            "timeMin": now.isoformat(),
+            "fields": "items(id,extendedProperties,start,end),nextPageToken",
             "maxResults": 250,
         }
         if page_token is not None:
             kwargs["pageToken"] = page_token
         page = service.events().list(**kwargs).execute()
         for item in page.get("items", []):
+            if _already_ended(item, now):
+                continue
             private = (item.get("extendedProperties") or {}).get("private", {})
             stable_id = private.get(STABLE_ID_KEY)
             if not stable_id:
@@ -234,6 +259,23 @@ def _delete_stale(
         page_token = page.get("nextPageToken")
         if not page_token:
             return deleted
+
+
+def _already_ended(item: dict[str, Any], now: datetime) -> bool:
+    """Whether a listed calendar entry ended, guarding servers ignoring timeMin."""
+    end = item.get("end") or {}
+    date_time = end.get("dateTime")
+    if date_time is not None:
+        ended = datetime.fromisoformat(date_time)
+        if ended.tzinfo is None or ended.utcoffset() is None:
+            ended = ended.replace(tzinfo=WARSAW_TZ)
+        return ended <= now
+    day = end.get("date")
+    if day is not None:
+        return (
+            datetime.combine(date.fromisoformat(day), time.min, tzinfo=WARSAW_TZ) <= now
+        )
+    return False
 
 
 def _event_body(event: Event, request_group: str, request_year: str) -> dict[str, Any]:
