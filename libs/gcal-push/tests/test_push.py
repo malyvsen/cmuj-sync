@@ -1,8 +1,10 @@
+import re
 from datetime import datetime
 
 import pytest
 from calendar_types import WARSAW_TZ, Event, SourceRef
 
+import gcal_push.auth as auth_module
 from gcal_push import PushSummary, matches_group, push
 
 
@@ -195,10 +197,8 @@ def test_dry_run_makes_no_service_calls(caplog):
     assert "would upsert" in caplog.text
 
 
-def test_missing_secrets_raises_helpfully(tmp_path, monkeypatch):
-    from gcal_push import auth
-
-    monkeypatch.setattr(auth, "_repo_root", lambda: tmp_path)
-    with pytest.raises(FileNotFoundError, match="credentials.json") as excinfo:
-        auth.get_service()
-    assert str(tmp_path / ".state" / "credentials.json") in str(excinfo.value)
+def test_missing_secrets_raises_helpfully(monkeypatch, tmp_path):
+    monkeypatch.setattr(auth_module, "_repo_root", lambda: tmp_path)
+    expected = tmp_path / ".state" / "credentials.json"
+    with pytest.raises(FileNotFoundError, match=re.escape(str(expected))):
+        auth_module.get_service()

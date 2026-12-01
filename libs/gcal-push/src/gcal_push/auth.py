@@ -50,7 +50,7 @@ def get_service() -> Any:
 
 
 def _state_dir() -> Path:
-    """Repo-local state dir for secrets (never committed)."""
+    """Repo-local state dir (never committed)."""
     return _repo_root() / STATE_DIR_NAME
 
 
