@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from collections import Counter
 from datetime import datetime
 
 from calendar_types import Event, warsaw_now
@@ -86,7 +87,9 @@ def run(args: argparse.Namespace) -> int:
     matrix_urls = {
         source.url for source in covering if source.kind == "rotation-matrix"
     }
-    selected = _drop_overlapped_matrix_placeholders(group_events, matrix_urls)
+    selected = _drop_overlapped_matrix_placeholders(
+        group_events, matrix_urls, config.group
+    )
     if args.dry_run:
         current = sum(1 for event in selected if event.is_current(cutoff))
         print(f"would upsert {current} events for group {config.group}")
@@ -232,7 +235,7 @@ def _covers_group(source: Source, group: str) -> bool:
 
 
 def _drop_overlapped_matrix_placeholders(
-    events: list[Event], matrix_urls: set[str]
+    events: list[Event], matrix_urls: set[str], group: str
 ) -> list[Event]:
     """Drop matrix placeholders overlapped in time by a detail override.
 
@@ -250,6 +253,7 @@ def _drop_overlapped_matrix_placeholders(
     if not overrides:
         return events
     kept: list[Event] = []
+    dropped: list[Event] = []
     for event in events:
         if event.source_ref.url not in matrix_urls:
             kept.append(event)
@@ -258,13 +262,28 @@ def _drop_overlapped_matrix_placeholders(
             event.start < override_end and override_start < event.end
             for override_start, override_end in overrides
         ):
-            logger.info(
+            logger.debug(
                 "dropping overlapped matrix placeholder %s (%s)",
                 event.title,
                 event.start.isoformat(),
             )
+            dropped.append(event)
             continue
         kept.append(event)
+    if dropped:
+        counts = Counter(event.subject for event in dropped)
+        breakdown = ", ".join(
+            f"{subject} x{count}"
+            for subject, count in sorted(
+                counts.items(), key=lambda item: (-item[1], item[0])
+            )
+        )
+        logger.info(
+            "dropped %d overlapped matrix placeholders for group %s (%s)",
+            len(dropped),
+            group,
+            breakdown,
+        )
     return kept
 
 
