@@ -14,7 +14,7 @@ from cmuj_sources import Source
 from openpyxl.cell.cell import Cell
 from openpyxl.worksheet.worksheet import Worksheet
 
-from .presentation import JOIN_NOTE_DESCRIPTION, neurology_title
+from .presentation import JOIN_NOTE_DESCRIPTION, expand_location, neurology_title
 from .shared import academic_start_year, check_file_groups, is_past_block
 
 logger = logging.getLogger(__name__)
@@ -29,6 +29,7 @@ DATE_PATTERN = re.compile(
     r"^(\d{1,2})\.(\d{1,2})(?:\.(\d{2,4}))?(?:\s*\(([^)]*)\))?\s*$"
 )
 TIME_PATTERN = re.compile(r"^(\d{1,2})[.:](\d{2})\s*-\s*(\d{1,2})[.:](\d{2})$")
+LEGEND_PATTERN = re.compile(r"^([A-Z0-9]+)\s*[-–]\s*(.+)$")
 WEEKDAYS = {"pon": 0, "wt": 1, "śr": 2, "cz": 3, "czw": 3, "pt": 4, "sob": 5, "nd": 6}
 
 
@@ -53,7 +54,8 @@ def parse_neurology_rozpis(
     workbook = openpyxl.load_workbook(io.BytesIO(data), data_only=True)
     try:
         sheet, headers = _find_headers(workbook, source, start_year)
-        return sorted(_read_events(sheet, source, headers, start_year, cutoff))
+        legend = _read_legend(sheet)
+        return sorted(_read_events(sheet, source, headers, start_year, cutoff, legend))
     finally:
         workbook.close()
 
@@ -223,6 +225,7 @@ def _read_events(
     headers: list[_Header],
     start_year: int,
     cutoff: datetime,
+    legend: dict[str, str],
 ) -> list[Event]:
     events: list[Event] = []
     first = headers[0]
@@ -258,8 +261,26 @@ def _read_events(
         if is_past_block(current_day, slot, cutoff):
             continue
         for header, items in per_block:
-            events.extend(_row_events(row, source, header, items, current_day, slot))
+            events.extend(
+                _row_events(row, source, header, items, current_day, slot, legend)
+            )
     return events
+
+
+def _read_legend(sheet: Worksheet) -> dict[str, str]:
+    """Code to description from footer `CODE - rest` rows; fail-open."""
+    legend: dict[str, str] = {}
+    for row in sheet.iter_rows():
+        for cell in row:
+            if not isinstance(cell.value, str) or not cell.value.strip():
+                continue
+            match = LEGEND_PATTERN.match(cell.value.strip())
+            if match is None:
+                continue
+            code, rest = match.group(1), match.group(2).strip()
+            if code not in legend and rest:
+                legend[code] = rest
+    return legend
 
 
 def _is_empty_row(row: tuple[Cell, ...]) -> bool:
@@ -337,6 +358,7 @@ def _row_events(
     subgroup_items: list[tuple[str, int]],
     day: date,
     slot: tuple[int, int, int, int],
+    legend: dict[str, str],
 ) -> list[Event]:
     raw_type = row[header.type_column - 1].value
     kind = raw_type.strip().lower() if isinstance(raw_type, str) else ""
@@ -374,7 +396,7 @@ def _row_events(
                 group=group,
                 year=source.year,
                 subject=subject,
-                location=row_place or embedded_place or "",
+                location=expand_location(row_place or embedded_place or "", legend),
                 description=instructor,
             )
         )

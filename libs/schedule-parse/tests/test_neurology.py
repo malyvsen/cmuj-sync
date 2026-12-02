@@ -156,7 +156,7 @@ def test_cwiczenia_use_embedded_places_and_skip_empty_cells(source, rozpis_bytes
         event for event in events if event.start.day == 5 and event.start.month == 10
     )
     assert {(event.group, event.location) for event in day[:2]} == {
-        ("8A", "B3"),
+        ("8A", "B3 – sala fikcyjna"),
         ("8C", "NSSU"),
     }
     by_group = {event.group: event for event in day[:2]}
@@ -170,7 +170,42 @@ def test_shared_place_column_applies_to_plain_names(source, rozpis_bytes):
     late = [
         event for event in events if event.start.hour == 10 and event.start.day == 5
     ]
-    assert {event.location for event in late} == {"B3"}
+    assert {event.location for event in late} == {"B3 – sala fikcyjna"}
+
+
+def test_unknown_location_code_passes_through(source, rozpis_bytes):
+    events = parse_neurology_rozpis(rozpis_bytes, source, cutoff=CUTOFF)
+    assert any(event.location == "NSSU" for event in events)
+    assert any(event.location == "NSSU1" for event in events)
+
+
+def test_legend_expands_embedded_place():
+    small = Source(
+        key="test-neuro-small",
+        url="https://example.test/rozpis.xlsx",
+        kind="neurology-rozpis",
+        academic_year="2026/2027",
+        groups=("2A",),
+        year="IV",
+    )
+    header = [2026, None, None, "Miejsce", "2A", "Temat seminarium"]
+    data = workbook_bytes(
+        [
+            header,
+            [
+                "02.10 (pt)",
+                "8.30-10.00",
+                "Ćwiczenia",
+                None,
+                "J. Kowalski (B3)",
+                None,
+            ],
+            [None, None, None, "B3 - sala wykładowa X", None, None],
+        ]
+    )
+    events = parse_neurology_rozpis(data, small, cutoff=CUTOFF)
+    assert len(events) == 1
+    assert events[0].location == "B3 – sala wykładowa X"
 
 
 def test_january_dates_roll_into_next_year(source, rozpis_bytes):

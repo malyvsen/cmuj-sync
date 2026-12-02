@@ -61,5 +61,13 @@ def neurology_title(subject: str, kind: str, topic: str | None) -> str:
     return f"{subject} {kind}"
 
 
+def expand_location(place: str, legend: dict[str, str]) -> str:
+    """Bare code to its legend expansion; unknown codes pass through."""
+    rest = legend.get(place)
+    if rest:
+        return f"{place} – {rest}"
+    return place
+
+
 #: Human schedule note for rows whose kind came from a join note.
 JOIN_NOTE_DESCRIPTION = "Ćwiczenia z innymi grupami WL"

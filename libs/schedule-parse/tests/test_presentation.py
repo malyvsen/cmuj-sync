@@ -3,6 +3,7 @@ from schedule_parse.presentation import (
     block_title,
     chirurgia_description,
     describe,
+    expand_location,
     interna_half_description,
     interna_seminar_description,
     neurology_title,
@@ -83,3 +84,12 @@ def test_interna_descriptions_keep_human_context():
         "Tydzień dydaktyczny 1 (dni 1-2); KChSN Klinika; "
         "1.1.1 collapsed to dean 1 (USOS order unknown)"
     )
+
+
+def test_expand_location_uses_legend():
+    assert expand_location("B3", {"B3": "sala X"}) == "B3 – sala X"
+
+
+def test_expand_location_passes_unknown_through():
+    assert expand_location("NSSU", {"B3": "sala X"}) == "NSSU"
+    assert expand_location("", {"B3": "sala X"}) == ""
