@@ -125,7 +125,7 @@ def test_halves_expand_to_dated_events(source, interna_bytes):
         if event.start == datetime(2026, 10, 6, 8, 0, tzinfo=WARSAW_TZ)
         and "KChSN" in event.title
     )
-    assert first.title == "Choroby wewnętrzne KChSN (blok 1)"
+    assert first.title == "Choroby wewnętrzne KChSN, blok 1"
     assert first.end == datetime(2026, 10, 6, 13, 30, tzinfo=WARSAW_TZ)
     assert first.location == "KSS JP II, Budynek M8"
     assert first.subject == "Choroby wewnętrzne"
@@ -153,7 +153,7 @@ def test_seminar_cells_emit_whole_group_events(source, interna_bytes):
     assert len(seminars) == 1
     (seminar,) = seminars
     assert seminar.group == "1"
-    assert seminar.title == "Choroby wewnętrzne seminarium (blok 1)"
+    assert seminar.title == "Choroby wewnętrzne seminarium KChSN, blok 1"
     assert seminar.start == datetime(2026, 10, 2, 8, 0, tzinfo=WARSAW_TZ)
     assert seminar.location == "KSS JP II, Budynek M8"
     assert "dzień 1" in seminar.description

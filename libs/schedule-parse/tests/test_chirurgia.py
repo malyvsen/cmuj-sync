@@ -76,7 +76,7 @@ def test_explicit_dates_emit_per_matching_group(source, chirurgia_bytes):
     first = events[0]
     assert first.start == datetime(2026, 10, 2, 8, 0, tzinfo=WARSAW_TZ)
     assert first.end == datetime(2026, 10, 2, 13, 30, tzinfo=WARSAW_TZ)
-    assert first.title == "Chirurgia (II Katedra Chirurgii) (blok 6)"
+    assert first.title == "Chirurgia (II Katedra Chirurgii), blok 6"
     assert first.subject == "Chirurgia (II Katedra Chirurgii)"
     assert first.year == "IV"
     assert first.location == ""

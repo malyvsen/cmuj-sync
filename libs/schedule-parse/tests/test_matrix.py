@@ -149,7 +149,7 @@ def test_block_placeholders_cover_every_teaching_date(source, matrix_bytes):
     first = week_1[0]
     event = next(event for event in neu_8 if event.start == first)
     assert event.end == datetime(2026, 10, 2, 13, 30, tzinfo=WARSAW_TZ)
-    assert event.title == "Neurologia (blok 8)"
+    assert event.title == "Neurologia, blok 8"
     assert event.subject == "Neurologia"
     assert event.year == "IV"
     assert event.source_ref.page == 0
@@ -316,7 +316,7 @@ def test_color_cells_resolve_via_legend(source):
     assert len(neuro_8) == 5
     assert neuro_8[0].start == datetime(2026, 10, 2, 8, 0, tzinfo=WARSAW_TZ)
     assert neuro_8[0].end == datetime(2026, 10, 2, 13, 30, tzinfo=WARSAW_TZ)
-    assert neuro_8[0].title == "Neurologia (blok 8)"
+    assert neuro_8[0].title == "Neurologia, blok 8"
     assert neuro_8[0].source_ref.page == 0
     assert neuro_8[0].source_ref.table == 0
     assert neuro_8[0].source_ref.row == 0
@@ -407,7 +407,7 @@ def test_afternoon_sessions_expand_by_weekday(source):
     assert tue.start == datetime(2026, 10, 6, 14, 30, tzinfo=WARSAW_TZ)
     assert tue.end == datetime(2026, 10, 6, 16, 45, tzinfo=WARSAW_TZ)
     assert tue.subject == "Evidence-based medicine"
-    assert tue.title == "Evidence-based medicine (blok 8)"
+    assert tue.title == "Evidence-based medicine, blok 8"
     assert tue.description == "tydzień 1-2; Wt; test-matrix"
     assert tue.source_ref.page == 0
     assert tue.source_ref.table == 0
@@ -486,7 +486,7 @@ def test_monday_lectures_fan_out_to_all_groups(source):
     assert first.start == datetime(2026, 10, 5, 14, 30, tzinfo=WARSAW_TZ)
     assert first.end == datetime(2026, 10, 5, 16, 0, tzinfo=WARSAW_TZ)
     assert first.subject == "Evidence-based medicine"
-    assert first.title == "Evidence-based medicine (blok 8)"
+    assert first.title == "Evidence-based medicine, blok 8"
     assert "kod EBM" in first.description
     assert first.source_ref.page == 0
     assert first.source_ref.row == 2
@@ -541,7 +541,7 @@ def test_custom_subject_code_from_source():
     events = parse_year_matrix(data, custom, cutoff=CUTOFF)
     assert len(events) == 5
     assert {event.subject for event in events} == {"Kardiologia"}
-    assert events[0].title == "Kardiologia (blok 8)"
+    assert events[0].title == "Kardiologia, blok 8"
     assert "kod KAR" in events[0].description
 
 

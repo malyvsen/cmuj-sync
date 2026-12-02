@@ -21,7 +21,7 @@ from calendar_types import (
 from cmuj_sources import Source
 from teaching_calendar import load_default_calendar, week_dates
 
-from .presentation import block_title, describe
+from .presentation import block_title, describe, seminar_title
 from .shared import (
     DEFAULT_BLOCK_HOURS,
     check_file_groups,
@@ -494,16 +494,18 @@ def _seminar_events(
     if unit_code is None:
         unit_part = "unit not listed"
         location = ""
+        title = block_title(f"{subject} seminarium", dean)
     else:
         unit = _resolve_unit(
             unit_code, page, table, row_number, half.column, source, config
         )
         unit_part = f"{unit_code} {unit}"
         location = locations[unit_code]
+        title = seminar_title(subject, unit_code, dean)
     start_hour, start_minute, end_hour, end_minute = config.block_hours
     return [
         Event(
-            title=block_title(f"{subject} seminarium", dean),
+            title=title,
             start=datetime(
                 day.year,
                 day.month,

@@ -10,7 +10,12 @@ def describe(*parts: str) -> str:
 
 def block_title(subject: str, dean: str) -> str:
     """Block placeholder title for one dean group."""
-    return f"{subject} (blok {dean})"
+    return f"{subject}, blok {dean}"
+
+
+def seminar_title(subject: str, unit_code: str, dean: str) -> str:
+    """Whole-group seminar title naming its unit."""
+    return f"{subject} seminarium {unit_code}, blok {dean}"
 
 
 def neurology_title(subject: str, kind: str, topic: str | None) -> str:

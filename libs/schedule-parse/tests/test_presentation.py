@@ -1,4 +1,9 @@
-from schedule_parse.presentation import block_title, describe, neurology_title
+from schedule_parse.presentation import (
+    block_title,
+    describe,
+    neurology_title,
+    seminar_title,
+)
 
 
 def test_describe_skips_empties():
@@ -9,11 +14,17 @@ def test_describe_all_empty_is_empty():
     assert describe("", "") == ""
 
 
-def test_block_title_keeps_paren_form():
+def test_block_title_uses_comma_form():
     assert block_title("Chirurgia (II Katedra Chirurgii)", "6") == (
-        "Chirurgia (II Katedra Chirurgii) (blok 6)"
+        "Chirurgia (II Katedra Chirurgii), blok 6"
     )
-    assert block_title("Neurologia", "8") == "Neurologia (blok 8)"
+    assert block_title("Neurologia", "8") == "Neurologia, blok 8"
+
+
+def test_seminar_title_names_unit():
+    assert seminar_title("Choroby wewnętrzne", "KKI", "8") == (
+        "Choroby wewnętrzne seminarium KKI, blok 8"
+    )
 
 
 def test_neurology_title_without_topic():
