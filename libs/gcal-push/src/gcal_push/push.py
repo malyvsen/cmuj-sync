@@ -56,20 +56,21 @@ def push(
     dry_run: bool,
     service: Any = None,
     *,
-    now: datetime | None = None,
+    cutoff: datetime | None = None,
 ) -> PushSummary:
-    """Filter events by group, insert-or-patch them, then delete orphans.
+    """Filter events by group, insert-or-patch them.
 
     Pushed events are tagged with the requested group and year (rather than
-    each event's own dean-collapsed group) so a later push for the same
+    each event's own dean-collapsed group) so a later prune for the same
     request can list and delete exactly its own orphans. A ``None`` calendar
     id resolves to the auto-managed ``CMUJ`` calendar; an explicit id is
     used verbatim with no lookup.
 
-    Only events that have not ended yet (``end > now``) are touched; past
-    history is never inserted, patched, or deleted.
+    Only events that have not ended yet (``end > cutoff``) are touched; past
+    history is never inserted or patched. Orphan pruning is a separate
+    `prune` call so partial runs never delete another source's live events.
     """
-    current = _resolve_now(now)
+    current = _resolve_cutoff(cutoff)
     selected = [
         event
         for event in events
@@ -91,10 +92,35 @@ def push(
             updated += 1
         else:
             unchanged += 1
-    deleted = _delete_stale(service, resolved, group, year, selected, current)
-    return PushSummary(
-        inserted=inserted, updated=updated, unchanged=unchanged, deleted=deleted
-    )
+    return PushSummary(inserted=inserted, updated=updated, unchanged=unchanged)
+
+
+def prune(
+    events: list[Event],
+    calendar_id: str | None,
+    group: str,
+    year: str,
+    service: Any = None,
+    *,
+    cutoff: datetime | None = None,
+) -> int:
+    """Delete previously pushed request events missing from the wanted set.
+
+    Only events carrying our stable-id marker are touched; see `_delete_stale`.
+    The caller decides when pruning is safe: `run()` only prunes after every
+    covering source parsed, so a transient source failure never deletes live
+    events. Returns the deleted count.
+    """
+    current = _resolve_cutoff(cutoff)
+    selected = [
+        event
+        for event in events
+        if matches_group(event.group, group) and event.is_current(current)
+    ]
+    if service is None:
+        service = get_service()
+    resolved = calendar_id if calendar_id is not None else ensure_calendar(service)
+    return _delete_stale(service, resolved, group, year, selected, current)
 
 
 def ensure_calendar(service: Any, name: str = DEFAULT_CALENDAR_NAME) -> str:
@@ -122,13 +148,13 @@ def ensure_calendar(service: Any, name: str = DEFAULT_CALENDAR_NAME) -> str:
     return created["id"]
 
 
-def _resolve_now(now: datetime | None) -> datetime:
+def _resolve_cutoff(cutoff: datetime | None) -> datetime:
     """Real Warsaw clock by default; tests pin it with a tz-aware value."""
-    if now is None:
+    if cutoff is None:
         return warsaw_now()
-    if now.tzinfo is None or now.utcoffset() is None:
-        raise ValueError("now must be timezone-aware")
-    return now
+    if cutoff.tzinfo is None or cutoff.utcoffset() is None:
+        raise ValueError("cutoff must be timezone-aware")
+    return cutoff
 
 
 def _upsert(
@@ -214,7 +240,7 @@ def _delete_stale(
     request_group: str,
     request_year: str,
     selected: list[Event],
-    now: datetime,
+    cutoff: datetime,
 ) -> int:
     """Delete previously pushed request events missing from the wanted set.
 
@@ -233,7 +259,7 @@ def _delete_stale(
         kwargs: dict[str, Any] = {
             "calendarId": calendar_id,
             "privateExtendedProperty": f"{GROUP_KEY}={request_group}",
-            "timeMin": now.isoformat(),
+            "timeMin": cutoff.isoformat(),
             "fields": "items(id,extendedProperties,start,end),nextPageToken",
             "maxResults": 250,
         }
@@ -241,7 +267,7 @@ def _delete_stale(
             kwargs["pageToken"] = page_token
         page = service.events().list(**kwargs).execute()
         for item in page.get("items", []):
-            if _already_ended(item, now):
+            if _already_ended(item, cutoff):
                 continue
             private = (item.get("extendedProperties") or {}).get("private", {})
             stable_id = private.get(STABLE_ID_KEY)
@@ -261,7 +287,7 @@ def _delete_stale(
             return deleted
 
 
-def _already_ended(item: dict[str, Any], now: datetime) -> bool:
+def _already_ended(item: dict[str, Any], cutoff: datetime) -> bool:
     """Whether a listed calendar entry ended, guarding servers ignoring timeMin."""
     end = item.get("end") or {}
     date_time = end.get("dateTime")
@@ -269,11 +295,12 @@ def _already_ended(item: dict[str, Any], now: datetime) -> bool:
         ended = datetime.fromisoformat(date_time)
         if ended.tzinfo is None or ended.utcoffset() is None:
             ended = ended.replace(tzinfo=WARSAW_TZ)
-        return ended <= now
+        return ended <= cutoff
     day = end.get("date")
     if day is not None:
         return (
-            datetime.combine(date.fromisoformat(day), time.min, tzinfo=WARSAW_TZ) <= now
+            datetime.combine(date.fromisoformat(day), time.min, tzinfo=WARSAW_TZ)
+            <= cutoff
         )
     return False
 

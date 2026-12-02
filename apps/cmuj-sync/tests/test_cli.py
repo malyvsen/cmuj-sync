@@ -556,13 +556,218 @@ def test_run_threads_single_cutoff(monkeypatch, capsys):
         return []
 
     def fake_push(events, **kwargs):
-        captured["push"] = kwargs["now"]
+        captured["push"] = kwargs["cutoff"]
         return PushSummary(inserted=0, updated=0, unchanged=0)
+
+    def fake_prune(events, **kwargs):
+        captured["prune"] = kwargs["cutoff"]
+        return 0
 
     monkeypatch.setattr(cli_module, "parse_source", fake_parse)
     monkeypatch.setattr(cli_module, "push", fake_push)
+    monkeypatch.setattr(cli_module, "prune", fake_prune)
     stub_student(monkeypatch, "IV", "8A")
-    assert main(["run", "--dry-run"]) == 0
+    assert main(["run"]) == 0
     assert len(calls) == 1
     assert captured["parse"] == FIXED_NOW
     assert captured["push"] == FIXED_NOW
+    assert captured["prune"] == FIXED_NOW
+
+
+def test_run_dry_run_short_circuits_before_service(monkeypatch, capsys):
+    source = Source(
+        key="matrix-iv",
+        url="https://example.invalid/matrix.pdf",
+        kind="rotation-matrix",
+        academic_year="2026/2027",
+        year="IV",
+        groups=(),
+        current=True,
+    )
+    monkeypatch.setattr(cli_module, "list_sources", lambda: [source])
+    monkeypatch.setattr(cli_module, "fetch_url", lambda url: b"data")
+    monkeypatch.setattr(
+        cli_module,
+        "parse_source",
+        lambda src, data, *, subgroup=None, cutoff=None: [],
+    )
+
+    def no_push(*args, **kwargs):
+        raise AssertionError("dry-run must not push")
+
+    def no_prune(*args, **kwargs):
+        raise AssertionError("dry-run must not prune")
+
+    monkeypatch.setattr(cli_module, "push", no_push)
+    monkeypatch.setattr(cli_module, "prune", no_prune)
+    stub_student(monkeypatch, "IV", "8A")
+    assert main(["run", "--dry-run"]) == 0
+
+
+def test_run_partial_failure_skips_source_and_prune(monkeypatch, caplog, capsys):
+    from cmuj_sources import FetchError
+
+    good = Source(
+        key="neuro-good",
+        url="https://example.invalid/good.xlsx",
+        kind="neurology-rozpis",
+        academic_year="2026/2027",
+        year="IV",
+        groups=GROUPS,
+        current=True,
+    )
+    bad = Source(
+        key="neuro-bad",
+        url="https://example.invalid/bad.xlsx",
+        kind="neurology-rozpis",
+        academic_year="2026/2027",
+        year="IV",
+        groups=GROUPS,
+        current=True,
+    )
+    monkeypatch.setattr(cli_module, "list_sources", lambda: [good, bad])
+
+    def fake_fetch(url):
+        if "bad" in url:
+            raise FetchError(url, 404)
+        return b"data"
+
+    monkeypatch.setattr(cli_module, "fetch_url", fake_fetch)
+
+    event = Event(
+        title="Neurologia (blok 8A)",
+        start=datetime(2026, 10, 6, 8, 0, tzinfo=WARSAW_TZ),
+        end=datetime(2026, 10, 6, 13, 30, tzinfo=WARSAW_TZ),
+        source_ref=SourceRef(url=good.url),
+        group="8A",
+        year="IV",
+        subject="Neurologia",
+    )
+
+    def fake_parse(source, data, *, subgroup=None, cutoff=None):
+        assert source.key == "neuro-good"
+        return [event]
+
+    monkeypatch.setattr(cli_module, "parse_source", fake_parse)
+    pushed: list[list[Event]] = []
+
+    def fake_push(events, **kwargs):
+        pushed.append(list(events))
+        return PushSummary(inserted=1, updated=0, unchanged=0)
+
+    def no_prune(*args, **kwargs):
+        raise AssertionError("partial run must not prune")
+
+    monkeypatch.setattr(cli_module, "push", fake_push)
+    monkeypatch.setattr(cli_module, "prune", no_prune)
+    stub_student(monkeypatch, "IV", "8A")
+    with caplog.at_level("WARNING"):
+        assert main(["run"]) == 0
+    assert "neuro-bad" in caplog.text
+    assert "https://example.invalid/bad.xlsx" in caplog.text
+    assert len(pushed) == 1
+    assert [e.title for e in pushed[0]] == ["Neurologia (blok 8A)"]
+    assert "inserted=1" in capsys.readouterr().out
+
+
+def test_run_total_failure_exits_one_without_push(monkeypatch, capsys):
+    from cmuj_sources import FetchError
+
+    bad = Source(
+        key="neuro-bad",
+        url="https://example.invalid/bad.xlsx",
+        kind="neurology-rozpis",
+        academic_year="2026/2027",
+        year="IV",
+        groups=GROUPS,
+        current=True,
+    )
+    monkeypatch.setattr(cli_module, "list_sources", lambda: [bad])
+
+    def fake_fetch(url):
+        raise FetchError(url, 404)
+
+    monkeypatch.setattr(cli_module, "fetch_url", fake_fetch)
+
+    def no_push(*args, **kwargs):
+        raise AssertionError("total failure must not push")
+
+    def no_prune(*args, **kwargs):
+        raise AssertionError("total failure must not prune")
+
+    monkeypatch.setattr(cli_module, "push", no_push)
+    monkeypatch.setattr(cli_module, "prune", no_prune)
+    stub_student(monkeypatch, "IV", "8A")
+    assert main(["run"]) == 1
+    assert "no covering sources parsed" in capsys.readouterr().err
+
+
+def test_run_parse_failure_skips_source(monkeypatch, caplog, capsys):
+    good = Source(
+        key="neuro-good",
+        url="https://example.invalid/good.xlsx",
+        kind="neurology-rozpis",
+        academic_year="2026/2027",
+        year="IV",
+        groups=GROUPS,
+        current=True,
+    )
+    bad = Source(
+        key="neuro-bad",
+        url="https://example.invalid/bad.xlsx",
+        kind="neurology-rozpis",
+        academic_year="2026/2027",
+        year="IV",
+        groups=GROUPS,
+        current=True,
+    )
+    monkeypatch.setattr(cli_module, "list_sources", lambda: [good, bad])
+    monkeypatch.setattr(cli_module, "fetch_url", lambda url: b"data")
+
+    def fake_parse(source, data, *, subgroup=None, cutoff=None):
+        if source.key == "neuro-bad":
+            raise ValueError("broken file")
+        return []
+
+    monkeypatch.setattr(cli_module, "parse_source", fake_parse)
+    monkeypatch.setattr(
+        cli_module,
+        "push",
+        lambda events, **kwargs: PushSummary(inserted=0, updated=0, unchanged=0),
+    )
+
+    def no_prune(*args, **kwargs):
+        raise AssertionError("partial run must not prune")
+
+    monkeypatch.setattr(cli_module, "prune", no_prune)
+    stub_student(monkeypatch, "IV", "8A")
+    with caplog.at_level("WARNING"):
+        assert main(["run"]) == 0
+    assert "neuro-bad" in caplog.text
+
+
+def test_run_source_with_no_current_events_logs_info(monkeypatch, caplog, capsys):
+    source = Source(
+        key="matrix-iv",
+        url="https://example.invalid/matrix.pdf",
+        kind="rotation-matrix",
+        academic_year="2026/2027",
+        year="IV",
+        groups=(),
+        current=True,
+    )
+    monkeypatch.setattr(cli_module, "list_sources", lambda: [source])
+    monkeypatch.setattr(cli_module, "fetch_url", lambda url: b"data")
+    monkeypatch.setattr(
+        cli_module, "parse_source", lambda src, data, *, subgroup=None, cutoff=None: []
+    )
+    monkeypatch.setattr(
+        cli_module,
+        "push",
+        lambda events, **kwargs: PushSummary(inserted=0, updated=0, unchanged=0),
+    )
+    monkeypatch.setattr(cli_module, "prune", lambda events, **kwargs: 0)
+    stub_student(monkeypatch, "IV", "8A")
+    with caplog.at_level("INFO"):
+        assert main(["run"]) == 0
+    assert "yielded no current events" in caplog.text

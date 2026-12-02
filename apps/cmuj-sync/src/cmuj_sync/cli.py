@@ -5,10 +5,11 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from datetime import datetime
 
 from calendar_types import Event, warsaw_now
 from cmuj_sources import FetchError, Source, fetch_url, list_sources
-from gcal_push import matches_group, push
+from gcal_push import PushSummary, matches_group, prune, push
 from schedule_parse import PARSERS, parse_source
 from schedule_parse.interna import SUBGROUP_PATTERN
 
@@ -70,38 +71,96 @@ def run(args: argparse.Namespace) -> int:
     interna_subgroup = _require_interna_subgroup(
         covering, config.group, config.interna_subgroup
     )
+    parsed = 0
     for source in covering:
-        data = fetch_url(source.url)
-        events.extend(
-            parse_source(source, data, subgroup=interna_subgroup, cutoff=cutoff)
+        loaded = _load_source(source, interna_subgroup, cutoff, config.group)
+        if loaded is None:
+            continue
+        parsed += 1
+        events.extend(loaded)
+    if parsed == 0:
+        raise ValueError(
+            f"no covering sources parsed for year {config.year!r} "
+            f"group {config.group!r}"
         )
-    selected = [
-        event
-        for event in events
-        if matches_group(event.group, config.group) and event.is_current(cutoff)
-    ]
     matrix_urls = {
         source.url for source in covering if source.kind == "rotation-matrix"
     }
-    selected = _drop_overlapped_matrix_placeholders(selected, matrix_urls)
+    selected = _drop_overlapped_matrix_placeholders(events, matrix_urls)
+    if args.dry_run:
+        current = sum(1 for event in selected if event.is_current(cutoff))
+        print(f"would upsert {current} events for group {config.group}")
+        return 0
     summary = push(
         selected,
         calendar_id=args.calendar_id,
         group=config.group,
-        dry_run=args.dry_run,
+        dry_run=False,
         year=config.year,
-        now=cutoff,
+        cutoff=cutoff,
     )
-    if args.dry_run:
-        current = sum(1 for event in selected if event.is_current(cutoff))
-        print(f"would upsert {current} events for group {config.group}")
-    else:
-        print(
-            f"inserted={summary.inserted} "
-            f"updated={summary.updated} unchanged={summary.unchanged} "
-            f"deleted={summary.deleted}"
+    if parsed == len(covering):
+        deleted = prune(
+            selected,
+            calendar_id=args.calendar_id,
+            group=config.group,
+            year=config.year,
+            cutoff=cutoff,
         )
+    else:
+        logger.warning(
+            "skipping prune: only %s of %s covering sources parsed",
+            parsed,
+            len(covering),
+        )
+        deleted = 0
+    combined = PushSummary(
+        inserted=summary.inserted,
+        updated=summary.updated,
+        unchanged=summary.unchanged,
+        deleted=deleted,
+    )
+    print(
+        f"inserted={combined.inserted} "
+        f"updated={combined.updated} unchanged={combined.unchanged} "
+        f"deleted={combined.deleted}"
+    )
     return 0
+
+
+def _load_source(
+    source: Source,
+    interna_subgroup: str | None,
+    cutoff: datetime,
+    group: str,
+) -> list[Event] | None:
+    """Fetch, parse, and group-filter one source; None when it fails.
+
+    Fetch (`FetchError`, `FileNotFoundError`) and parse (`ValueError`)
+    failures warn with the source key and URL and skip the source so one
+    dead file never aborts the run. A parsed source with no current events
+    for the group logs at info level.
+    """
+    try:
+        data = fetch_url(source.url)
+    except (FetchError, FileNotFoundError) as error:
+        logger.warning("skipping source %s (%s): %s", source.key, source.url, error)
+        return None
+    try:
+        parsed = parse_source(source, data, subgroup=interna_subgroup, cutoff=cutoff)
+    except ValueError as error:
+        logger.warning("skipping source %s (%s): %s", source.key, source.url, error)
+        return None
+    current = [
+        event
+        for event in parsed
+        if matches_group(event.group, group) and event.is_current(cutoff)
+    ]
+    if not current:
+        logger.info(
+            "source %s yielded no current events for group %s", source.key, group
+        )
+    return current
 
 
 def _resolve_sources(year: str) -> list[Source]:
