@@ -80,7 +80,9 @@ def test_explicit_dates_emit_per_matching_group(source, chirurgia_bytes):
     assert first.subject == "Chirurgia (II Katedra Chirurgii)"
     assert first.year == "IV"
     assert first.location == ""
-    assert first.description == "Tydzień dydaktyczny 1; Blok jesienny I; test-chirurgia"
+    assert first.description == "Tydzień dydaktyczny 1; Blok jesienny I"
+    assert "test-chirurgia" not in first.description
+    assert "kod " not in first.description
     assert first.source_ref.page == 0
     assert first.source_ref.table == 0
 

@@ -12,7 +12,7 @@ from calendar_types import WARSAW_TZ, Event, SourceRef, resolve_cutoff
 from cmuj_sources import Source
 from teaching_calendar import ascii_fold
 
-from .presentation import block_title, describe
+from .presentation import block_title, chirurgia_description
 from .shared import (
     DEFAULT_BLOCK_HOURS,
     academic_start_year,
@@ -333,10 +333,6 @@ def _dated_event(
             year=source.year,
             subject=subject,
             location="",
-            description=describe(
-                f"Tydzień dydaktyczny {week}" if week else "",
-                block,
-                source.key,
-            ),
+            description=chirurgia_description(week, block),
         )
     ]

@@ -34,7 +34,11 @@ from teaching_calendar import (
 )
 
 from .matrix_colors import GROUP_PATTERN, color_assignments
-from .presentation import block_title, describe
+from .presentation import (
+    afternoon_description,
+    block_title,
+    teaching_week_description,
+)
 from .shared import DEFAULT_BLOCK_HOURS, check_file_groups, is_past_block, resolve_hours
 
 logger = logging.getLogger(__name__)
@@ -273,7 +277,6 @@ def _color_morning_events(
                 assignment.row,
                 assignment.group,
                 assignment.subject,
-                None,
                 assignment.week,
                 _current_dates(resolved.dates, config.block_hours, cutoff),
                 config.block_hours,
@@ -401,11 +404,7 @@ def _session_events(
                     start_minute,
                     end_hour,
                     end_minute,
-                    describe(
-                        f"tydzień {grid.start_week}-{grid.end_week}",
-                        weekday,
-                        source.key,
-                    ),
+                    afternoon_description(grid.start_week, grid.end_week, weekday),
                 )
             )
     return events
@@ -569,11 +568,7 @@ def _lecture_events(
                             start_minute,
                             end_hour,
                             end_minute,
-                            describe(
-                                f"Tydzień dydaktyczny {resolved.week}",
-                                f"kod {token}",
-                                source.key,
-                            ),
+                            teaching_week_description(resolved.week),
                         )
                     )
     return events
@@ -624,7 +619,6 @@ def _morning_row_events(
                     row_number,
                     group,
                     subject,
-                    token,
                     resolved.week,
                     current,
                     config.block_hours,
@@ -679,26 +673,16 @@ def _block_events(
     row_number: int,
     group: str,
     subject: str,
-    code: str | None,
     week: int,
     dates: list[date],
     hours: tuple[int, int, int, int],
 ) -> list[Event]:
-    """One block event per teaching date; `code` refines the description."""
+    """One block event per teaching date."""
     start_hour, start_minute = SUBJECT_START_OVERRIDES.get(
         subject, (hours[0], hours[1])
     )
     end_hour, end_minute = hours[2], hours[3]
-    footnote = (
-        f"start {start_hour}:{start_minute:02d} per matrix footnote"
-        if subject in SUBJECT_START_OVERRIDES
-        else ""
-    )
-    description = describe(
-        f"Tydzień dydaktyczny {week}",
-        f"kod {code}" if code else "",
-        f"{source.key}; {footnote}" if footnote else source.key,
-    )
+    description = teaching_week_description(week)
     return [
         _event_on_day(
             source,

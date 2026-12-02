@@ -21,7 +21,12 @@ from calendar_types import (
 from cmuj_sources import Source
 from teaching_calendar import load_default_calendar, week_dates
 
-from .presentation import block_title, describe, seminar_title
+from .presentation import (
+    block_title,
+    interna_half_description,
+    interna_seminar_description,
+    seminar_title,
+)
 from .shared import (
     DEFAULT_BLOCK_HOURS,
     check_file_groups,
@@ -524,11 +529,7 @@ def _seminar_events(
             year=source.year,
             subject=subject,
             location=location,
-            description=describe(
-                f"Tydzień dydaktyczny {half.week} (dzień {day_number})",
-                unit_part,
-                source.key,
-            ),
+            description=interna_seminar_description(half.week, day_number, unit_part),
         )
     ]
 
@@ -579,11 +580,8 @@ def _half_events(
             year=source.year,
             subject=subject,
             location=locations[code],
-            description=describe(
-                f"Tydzień dydaktyczny {half.week} ({half.label})",
-                f"{code} {unit}",
-                f"{subgroup} collapsed to dean {dean} (USOS order unknown)",
-                source.key,
+            description=interna_half_description(
+                half.week, half.label, f"{code} {unit}", subgroup, dean
             ),
         )
         for day in current

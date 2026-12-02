@@ -144,7 +144,10 @@ def test_subgroups_collapse_to_dean(source, interna_bytes):
     )
     assert "1.1.1 collapsed to dean 1" in collapsed.description
     assert "USOS order unknown" in collapsed.description
-    assert "test-interna" in collapsed.description
+    assert "KChSN" in collapsed.description
+    assert "Tydzień dydaktyczny 1" in collapsed.description
+    assert "test-interna" not in collapsed.description
+    assert "kod " not in collapsed.description
 
 
 def test_seminar_cells_emit_whole_group_events(source, interna_bytes):
@@ -157,6 +160,8 @@ def test_seminar_cells_emit_whole_group_events(source, interna_bytes):
     assert seminar.start == datetime(2026, 10, 2, 8, 0, tzinfo=WARSAW_TZ)
     assert seminar.location == "KSS JP II, Budynek M8"
     assert "dzień 1" in seminar.description
+    assert "KChSN" in seminar.description
+    assert "test-interna" not in seminar.description
 
 
 def test_summer_semester_offsets_weeks(source):

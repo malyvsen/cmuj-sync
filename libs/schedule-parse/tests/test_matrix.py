@@ -154,7 +154,10 @@ def test_block_placeholders_cover_every_teaching_date(source, matrix_bytes):
     assert event.year == "IV"
     assert event.source_ref.page == 0
     assert event.source_ref.table == 0
-    assert "1" in event.description and "Neu" in event.description
+    assert event.description == "Tydzień dydaktyczny 1"
+    assert "kod" not in event.description
+    assert "test-matrix" not in event.description
+    assert "per matrix footnote" not in event.description
     lar_8 = [
         event
         for event in events
@@ -320,7 +323,7 @@ def test_color_cells_resolve_via_legend(source):
     assert neuro_8[0].source_ref.page == 0
     assert neuro_8[0].source_ref.table == 0
     assert neuro_8[0].source_ref.row == 0
-    assert "1" in neuro_8[0].description and "kod" not in neuro_8[0].description
+    assert neuro_8[0].description == "Tydzień dydaktyczny 1"
     praxis = [event for event in events if event.subject == "Medycyna pracy"]
     assert len(praxis) == 10
     assert {event.group for event in praxis} == {"8", "9"}
@@ -335,7 +338,7 @@ def test_text_code_wins_over_fill(source):
     events = parse_year_matrix(data, source, cutoff=CUTOFF)
     assert len(events) == 5
     assert {event.subject for event in events} == {"Neurologia"}
-    assert all("kod Neu" in event.description for event in events)
+    assert all(event.description == "Tydzień dydaktyczny 1" for event in events)
 
 
 def test_unknown_fill_color_raises(source):
@@ -408,7 +411,7 @@ def test_afternoon_sessions_expand_by_weekday(source):
     assert tue.end == datetime(2026, 10, 6, 16, 45, tzinfo=WARSAW_TZ)
     assert tue.subject == "Evidence-based medicine"
     assert tue.title == "Evidence-based medicine, blok 8"
-    assert tue.description == "tydzień 1-2; Wt; test-matrix"
+    assert tue.description == "tydzień 1-2; Wt"
     assert tue.source_ref.page == 0
     assert tue.source_ref.table == 0
     assert tue.source_ref.row == 0
@@ -487,7 +490,7 @@ def test_monday_lectures_fan_out_to_all_groups(source):
     assert first.end == datetime(2026, 10, 5, 16, 0, tzinfo=WARSAW_TZ)
     assert first.subject == "Evidence-based medicine"
     assert first.title == "Evidence-based medicine, blok 8"
-    assert "kod EBM" in first.description
+    assert first.description == "Tydzień dydaktyczny 1"
     assert first.source_ref.page == 0
     assert first.source_ref.row == 2
 
@@ -506,7 +509,7 @@ def test_monday_less_week_debug_skips(source, caplog):
     lectures = [event for event in events if event.start.hour == 14]
     assert len(lectures) == 1
     assert lectures[0].subject == "Prawo i deontologia lekarska"
-    assert "kod 2xPM" in lectures[0].description
+    assert lectures[0].description == "Tydzień dydaktyczny 1"
     assert "week 15" in caplog.text
 
 
@@ -542,7 +545,7 @@ def test_custom_subject_code_from_source():
     assert len(events) == 5
     assert {event.subject for event in events} == {"Kardiologia"}
     assert events[0].title == "Kardiologia, blok 8"
-    assert "kod KAR" in events[0].description
+    assert events[0].description == "Tydzień dydaktyczny 1"
 
 
 def test_custom_session_label_from_source_is_silent(caplog):
@@ -619,7 +622,8 @@ def test_medycyna_rodzinna_starts_at_730(source):
     assert len(rodzinna) == 5
     assert all(event.start.hour == 7 and event.start.minute == 30 for event in rodzinna)
     assert all(event.end.hour == 13 and event.end.minute == 30 for event in rodzinna)
-    assert all("7:30" in event.description for event in rodzinna)
+    assert all(event.description == "Tydzień dydaktyczny 1" for event in rodzinna)
+    assert all("per matrix footnote" not in event.description for event in rodzinna)
     neuro = [event for event in events if event.subject == "Neurologia"]
     assert len(neuro) == 5
     assert all(event.start.hour == 8 and event.start.minute == 0 for event in neuro)

@@ -1,8 +1,13 @@
 from schedule_parse.presentation import (
+    afternoon_description,
     block_title,
+    chirurgia_description,
     describe,
+    interna_half_description,
+    interna_seminar_description,
     neurology_title,
     seminar_title,
+    teaching_week_description,
 )
 
 
@@ -52,4 +57,29 @@ def test_neurology_title_dedupe_is_case_insensitive():
     assert (
         neurology_title("Neurologia", "Neuropatologia", "neuropatologia")
         == "Neurologia: neuropatologia"
+    )
+
+
+def test_teaching_week_description_is_human_only():
+    assert teaching_week_description(9) == "Tydzień dydaktyczny 9"
+
+
+def test_afternoon_description_is_human_only():
+    assert afternoon_description(8, 15, "Śr") == "tydzień 8-15; Śr"
+
+
+def test_chirurgia_description_is_human_only():
+    assert chirurgia_description("1", "Blok jesienny I") == (
+        "Tydzień dydaktyczny 1; Blok jesienny I"
+    )
+    assert chirurgia_description("", "Blok wiosenny I") == "Blok wiosenny I"
+
+
+def test_interna_descriptions_keep_human_context():
+    assert interna_seminar_description(1, 1, "KChSN Klinika") == (
+        "Tydzień dydaktyczny 1 (dzień 1); KChSN Klinika"
+    )
+    assert interna_half_description(1, "dni 1-2", "KChSN Klinika", "1.1.1", "1") == (
+        "Tydzień dydaktyczny 1 (dni 1-2); KChSN Klinika; "
+        "1.1.1 collapsed to dean 1 (USOS order unknown)"
     )
