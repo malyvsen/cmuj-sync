@@ -119,6 +119,10 @@ class _TeachingColumn:
     dates: list[date]
 
 
+# (source key, page, table, weekday, week) combos already logged at debug.
+type _HolidaySkips = set[tuple[str, int, int, str, int]]
+
+
 def parse_year_matrix(
     data: bytes, source: Source, *, cutoff: datetime | None = None
 ) -> list[Event]:
@@ -131,10 +135,12 @@ def parse_year_matrix(
     _validate_groups(grids, afternoon, source)
     graphics: dict[int, tuple[list[Word], list[Fill]]] = {}
     events: list[Event] = []
-    warned: set[tuple[str, int, int, str, int]] = set()
+    holiday_skips: _HolidaySkips = set()
     for grid in grids:
         teaching = _teaching_columns(grid, calendar, config, source)
-        morning = _grid_text_events(grid, source, teaching, config, cutoff, warned)
+        morning = _grid_text_events(
+            grid, source, teaching, config, cutoff, holiday_skips
+        )
         morning += _color_morning_events(
             grid, source, teaching, graphics, data, config, cutoff
         )
@@ -146,7 +152,9 @@ def parse_year_matrix(
             )
         events.extend(morning)
     for grid in afternoon:
-        events.extend(_afternoon_events(grid, source, calendar, config, cutoff, warned))
+        events.extend(
+            _afternoon_events(grid, source, calendar, config, cutoff, holiday_skips)
+        )
     return sorted(events)
 
 
@@ -188,7 +196,7 @@ def _teaching_columns(
     config: _MatrixConfig,
     source: Source,
 ) -> dict[int, _TeachingColumn]:
-    """Map column index to its teaching week and dates, skipping gaps loudly."""
+    """Map column index to its teaching week and dates, session gaps at info."""
     teaching: dict[int, _TeachingColumn] = {}
     for column, week in enumerate(grid.columns):
         if week is None:
@@ -290,7 +298,7 @@ def _afternoon_events(
     calendar: TeachingCalendar,
     config: _MatrixConfig,
     cutoff: datetime,
-    warned: set[tuple[str, int, int, str, int]],
+    holiday_skips: _HolidaySkips,
 ) -> list[Event]:
     """Afternoon sessions expanded from a caption week range to single dates."""
     iso_days = [_weekday_iso(label, grid) for label in grid.weekdays]
@@ -328,7 +336,7 @@ def _afternoon_events(
                         iso_days[day_index],
                         config,
                         cutoff,
-                        warned,
+                        holiday_skips,
                     )
                 )
     return events
@@ -364,7 +372,7 @@ def _session_events(
     iso_day: int,
     config: _MatrixConfig,
     cutoff: datetime,
-    warned: set[tuple[str, int, int, str, int]],
+    holiday_skips: _HolidaySkips,
 ) -> list[Event]:
     """One afternoon event per matching date across the caption week range."""
     events: list[Event] = []
@@ -374,18 +382,7 @@ def _session_events(
             week_dates(calendar, config.system, week), iso_day
         )
         if not matching:
-            key = (source.key, grid.page, grid.table, weekday, week)
-            if key not in warned:
-                warned.add(key)
-                logger.debug(
-                    "skipping %s with no date in teaching week %s "
-                    "(source %s page %s table %s)",
-                    weekday,
-                    week,
-                    source.key,
-                    grid.page,
-                    grid.table,
-                )
+            _debug_missing_weekday_once(holiday_skips, source, grid, weekday, week)
             continue
         for day in matching:
             if is_past_block(day, config.afternoon_hours, cutoff):
@@ -415,6 +412,30 @@ def _dates_for_weekday(dates: list[date], iso_day: int) -> list[date]:
     return [day for day in dates if day.isoweekday() == iso_day]
 
 
+def _debug_missing_weekday_once(
+    holiday_skips: _HolidaySkips,
+    source: Source,
+    grid: AfternoonGrid | WeekGrid,
+    weekday: str,
+    week: int,
+    *,
+    lecture: bool = False,
+) -> None:
+    """One debug line per missing weekday-week; short holiday weeks are routine."""
+    key = (source.key, grid.page, grid.table, weekday, week)
+    if key in holiday_skips:
+        return
+    holiday_skips.add(key)
+    logger.debug(
+        "skipping %s with no date in teaching week %s (source %s page %s table %s)",
+        f"{weekday} lecture" if lecture else weekday,
+        week,
+        source.key,
+        grid.page,
+        grid.table,
+    )
+
+
 def _weekday_iso(label: str, grid: AfternoonGrid | WeekGrid) -> int:
     """ISO weekday for a Polish column label, loud on unknown labels."""
     iso_day = _weekday_iso_or_none(label)
@@ -436,7 +457,7 @@ def _grid_text_events(
     teaching: dict[int, _TeachingColumn],
     config: _MatrixConfig,
     cutoff: datetime,
-    warned: set[tuple[str, int, int, str, int]],
+    holiday_skips: _HolidaySkips,
 ) -> list[Event]:
     """Text-cell events in one matrix grid: morning blocks plus e-learning rows."""
     events: list[Event] = []
@@ -468,7 +489,7 @@ def _grid_text_events(
                     groups,
                     config,
                     cutoff,
-                    warned,
+                    holiday_skips,
                 )
             )
             continue
@@ -490,7 +511,7 @@ def _lecture_events(
     groups: list[str],
     config: _MatrixConfig,
     cutoff: datetime,
-    warned: set[tuple[str, int, int, str, int]],
+    holiday_skips: _HolidaySkips,
 ) -> list[Event]:
     """Year-wide e-learning lectures fanned out to one event per file group.
 
@@ -509,18 +530,9 @@ def _lecture_events(
             continue
         original_matching = _dates_for_weekday(resolved.dates, iso_day)
         if not original_matching:
-            key = (source.key, grid.page, grid.table, weekday, resolved.week)
-            if key not in warned:
-                warned.add(key)
-                logger.debug(
-                    "skipping %s lecture with no date in teaching week %s "
-                    "(source %s page %s table %s)",
-                    weekday,
-                    resolved.week,
-                    source.key,
-                    grid.page,
-                    grid.table,
-                )
+            _debug_missing_weekday_once(
+                holiday_skips, source, grid, weekday, resolved.week, lecture=True
+            )
             continue
         current = [
             day

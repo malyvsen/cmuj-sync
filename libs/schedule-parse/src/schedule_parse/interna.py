@@ -176,21 +176,27 @@ def parse_interna(
                     f"file podgrupy {sorted(file_subgroups)}"
                 )
             if len(matched) > 1:
-                logger.warning(
-                    "source %s: subgroup %r expands to %d podgrupy %s: "
-                    "same-time units from each Podgrupa all emit "
-                    "(USOS order unknown), so overlapping blocks will appear "
-                    "multiple times; narrow to one Podgrupa (e.g. %r) "
-                    "to remove dupes",
-                    source.key,
-                    subgroup,
-                    len(matched),
-                    sorted(matched),
-                    min(matched),
-                )
+                _warn_group_union(source, subgroup, matched)
         return sorted(events)
     finally:
         doc.close()
+
+
+def _warn_group_union(source: Source, subgroup: str, matched: set[str]) -> None:
+    """One warning for a whole-group union: every Podgrupa emits, so dupes stay."""
+    ordered = sorted(matched)
+    logger.warning(
+        "source %s: subgroup %r expands to %d podgrupy %s: "
+        "same-time units from each Podgrupa all emit "
+        "(USOS order unknown), so overlapping blocks will appear "
+        "multiple times; narrow to one Podgrupa (e.g. %r) "
+        "to remove dupes",
+        source.key,
+        subgroup,
+        len(matched),
+        ordered,
+        ordered[0],
+    )
 
 
 def _matches_subgroup(row_subgroup: str, subgroup: str) -> bool:

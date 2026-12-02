@@ -9,10 +9,8 @@ from dataclasses import dataclass
 
 import pymupdf
 
-# Bordered tables extract correctly without the optional layout package, so
-# silence its one-time recommendation at import: every find_tables() path
-# (matrix via this module, interna/chirurgia via schedule_parse which imports
-# it) runs after this.
+# Bordered tables extract correctly without the optional layout package,
+# so silence its one-time recommendation for every find_tables() caller.
 pymupdf.no_recommend_layout()
 
 _RANGE = re.compile(r"^(\d+)\s*[–—-]\s*(\d+)$")

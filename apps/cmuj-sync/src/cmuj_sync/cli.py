@@ -244,6 +244,7 @@ def _drop_overlapped_matrix_placeholders(
     block, so partial (Neurologia 8:30 inside matrix 8:00-13:30) and exact
     (Interna/Chirurgia 8:00-13:30) overlaps both go. Non-overlapping matrix
     blocks (afternoon sessions, Monday e-learning) never overlap and survive.
+    Each drop logs at debug; one info summary names the group and counts.
     """
     overrides = [
         (event.start, event.end)
@@ -271,20 +272,24 @@ def _drop_overlapped_matrix_placeholders(
             continue
         kept.append(event)
     if dropped:
-        counts = Counter(event.subject for event in dropped)
-        breakdown = ", ".join(
-            f"{subject} x{count}"
-            for subject, count in sorted(
-                counts.items(), key=lambda item: (-item[1], item[0])
-            )
-        )
         logger.info(
             "dropped %d overlapped matrix placeholders for group %s (%s)",
             len(dropped),
             group,
-            breakdown,
+            _dropped_subject_breakdown(dropped),
         )
     return kept
+
+
+def _dropped_subject_breakdown(dropped: list[Event]) -> str:
+    """Per-subject drop counts, most dropped first: ``Subject xN, …``."""
+    counts = Counter(event.subject for event in dropped)
+    return ", ".join(
+        f"{subject} x{count}"
+        for subject, count in sorted(
+            counts.items(), key=lambda item: (-item[1], item[0])
+        )
+    )
 
 
 if __name__ == "__main__":
