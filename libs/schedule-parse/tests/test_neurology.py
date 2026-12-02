@@ -305,7 +305,7 @@ DUAL_GROUPS = ("1A", "1B", "1C", "2A", "2B", "2C")
 def dual_source():
     return Source(
         key="test-neuro-dual",
-        url="file:data/2026-2027/neurologia/rozpis-wl-1-2.xlsx",
+        url="https://example.test/rozpis-wl-1-2.xlsx",
         kind="neurology-rozpis",
         academic_year="2026/2027",
         groups=DUAL_GROUPS,
@@ -340,9 +340,9 @@ def dual_bytes():
                 "8.30-10.00",
                 "Seminarium",
                 "NSSU1",
-                "G. Rusin",
-                "G. Rusin",
-                "G. Rusin",
+                "A. Nowak",
+                "A. Nowak",
+                "A. Nowak",
                 "Układ ruchowy",
                 None,
                 None,
@@ -357,9 +357,9 @@ def dual_bytes():
                 "10.15-11.45",
                 "Ćwiczenia",
                 None,
-                "M. Wnuk (B3)",
+                "J. Kowalski (B3)",
                 None,
-                "K. Sawczyńska (B3)",
+                "A. Wiśniewska (B3)",
                 None,
                 None,
                 None,
@@ -375,8 +375,8 @@ def dual_bytes():
                 "Ćwiczenia",
                 None,
                 None,
-                "K. Porębska (B3)",
-                "M. Wnuk (B3)",
+                "A. Nowak (B3)",
+                "J. Kowalski (B3)",
                 None,
                 None,
                 None,
@@ -391,16 +391,16 @@ def dual_bytes():
                 "10.15-11.45",
                 "Ćwiczenia",
                 None,
-                "R. Pułyk (NSSU)",
+                "J. Kowalski (NSSU)",
                 None,
                 None,
                 None,
                 None,
                 "Seminarium",
                 "NSSU1",
-                "G. Rusin",
-                "G. Rusin",
-                "G. Rusin",
+                "A. Nowak",
+                "A. Nowak",
+                "A. Nowak",
                 "Układ ruchowy",
             ],
         ]
@@ -423,14 +423,14 @@ def test_dual_blocks_emit_per_block_events(dual_source, dual_bytes):
     seminar = next(event for event in wl1 if event.group == "1A")
     assert seminar.title == "Neurologia seminarium: Układ ruchowy"
     assert seminar.location == "NSSU1"
-    assert seminar.description == "G. Rusin"
+    assert seminar.description == "A. Nowak"
     assert {event.group for event in events} == set(DUAL_GROUPS)
 
 
 def test_dual_block_union_mismatch_fails_fast(dual_bytes):
     partial = Source(
         key="test-neuro-partial",
-        url="file:data/2026-2027/neurologia/rozpis-wl-1-2.xlsx",
+        url="https://example.test/rozpis-wl-1-2.xlsx",
         kind="neurology-rozpis",
         academic_year="2026/2027",
         groups=(*DUAL_GROUPS, "3A"),
@@ -474,7 +474,7 @@ def test_brak_marks_absence_without_a_type():
                 "12.00-13.30",
                 "Ćwiczenia",
                 None,
-                "M. Wnuk (B3)",
+                "J. Kowalski (B3)",
                 None,
                 "BRAK",
                 None,

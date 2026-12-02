@@ -575,6 +575,81 @@ def test_run_threads_single_cutoff(monkeypatch, capsys):
     assert captured["prune"] == expected
 
 
+def test_run_midday_keeps_same_day_morning_slots(monkeypatch, capsys):
+    source = Source(
+        key="neuro-wl-8-11",
+        url="https://example.test/rozpis.xlsx",
+        kind="neurology-rozpis",
+        academic_year="2026/2027",
+        year="IV",
+        groups=GROUPS,
+        current=True,
+    )
+    monkeypatch.setattr(cli_module, "list_sources", lambda: [source])
+    midday = datetime(2026, 10, 2, 12, 0, tzinfo=WARSAW_TZ)
+    monkeypatch.setattr(cli_module, "warsaw_now", lambda: midday)
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    sheet.append([2026, None, None, "Miejsce", *GROUPS, "Temat seminarium"])
+    sheet.append(
+        [
+            "02.10 (pt)",
+            "8.30-10.00",
+            "Seminarium",
+            "NSSU1",
+            *["A. Nowak"] * 6,
+            "Poranny temat",
+        ]
+    )
+    sheet.append(
+        [
+            None,
+            "10.15-11.45",
+            "Seminarium",
+            "NSSU1",
+            *["J. Kowalski"] * 6,
+            "Drugi temat",
+        ]
+    )
+    buffer = BytesIO()
+    workbook.save(buffer)
+    workbook.close()
+    data = buffer.getvalue()
+    monkeypatch.setattr(cli_module, "fetch_url", lambda url: data)
+    real_parse = cli_module.parse_source
+    captured: dict[str, object] = {}
+
+    def spy_parse(src, payload, *, subgroup=None, cutoff=None):
+        captured["parse"] = cutoff
+        return real_parse(src, payload, subgroup=subgroup, cutoff=cutoff)
+
+    monkeypatch.setattr(cli_module, "parse_source", spy_parse)
+
+    def fake_push(events, **kwargs):
+        captured["push"] = kwargs["cutoff"]
+        captured["events"] = list(events)
+        return PushSummary(inserted=len(events), updated=0, unchanged=0)
+
+    def fake_prune(events, **kwargs):
+        captured["prune"] = kwargs["cutoff"]
+        return 0
+
+    monkeypatch.setattr(cli_module, "push", fake_push)
+    monkeypatch.setattr(cli_module, "prune", fake_prune)
+    stub_student(monkeypatch, "IV", "8A")
+    assert main(["run"]) == 0
+    midnight = datetime(2026, 10, 2, 0, 0, tzinfo=WARSAW_TZ)
+    assert captured["parse"] == midnight
+    assert captured["push"] == midnight
+    assert captured["prune"] == midnight
+    selected = captured["events"]
+    assert isinstance(selected, list) and len(selected) == 2
+    assert sorted(event.start for event in selected) == [
+        datetime(2026, 10, 2, 8, 30, tzinfo=WARSAW_TZ),
+        datetime(2026, 10, 2, 10, 15, tzinfo=WARSAW_TZ),
+    ]
+
+
 def test_run_dry_run_short_circuits_before_service(monkeypatch, capsys):
     source = Source(
         key="matrix-iv",

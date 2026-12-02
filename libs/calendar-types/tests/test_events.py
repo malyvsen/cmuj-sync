@@ -2,7 +2,13 @@ from datetime import datetime
 
 import pytest
 
-from calendar_types import WARSAW_TZ, Event, SourceRef, warsaw_now
+from calendar_types import (
+    WARSAW_TZ,
+    Event,
+    SourceRef,
+    start_of_warsaw_day,
+    warsaw_now,
+)
 
 
 def make_event(
@@ -97,6 +103,13 @@ def test_is_current_keeps_ongoing_but_not_ended():
 
 def test_warsaw_now_returns_warsaw_time():
     assert warsaw_now().tzinfo is WARSAW_TZ
+
+
+def test_start_of_warsaw_day_floors_midday_to_midnight():
+    midday = datetime(2026, 9, 1, 12, 0, tzinfo=WARSAW_TZ)
+    start = start_of_warsaw_day(midday)
+    assert start == datetime(2026, 9, 1, 0, 0, tzinfo=WARSAW_TZ)
+    assert start.tzinfo is WARSAW_TZ
 
 
 def test_naive_datetimes_rejected():
