@@ -15,6 +15,7 @@ from calendar_types import (
     SourceRef,
     TeachingCalendar,
     TeachingSystem,
+    warsaw_now,
 )
 from cmuj_sources import Source
 from teaching_calendar import (
@@ -33,7 +34,7 @@ from teaching_calendar import (
 )
 
 from .matrix_colors import GROUP_PATTERN, color_assignments
-from .shared import DEFAULT_BLOCK_HOURS, check_file_groups, resolve_hours
+from .shared import DEFAULT_BLOCK_HOURS, check_file_groups, is_past_block, resolve_hours
 
 logger = logging.getLogger(__name__)
 
@@ -118,8 +119,11 @@ class _TeachingColumn:
     dates: list[date]
 
 
-def parse_year_matrix(data: bytes, source: Source) -> list[Event]:
+def parse_year_matrix(
+    data: bytes, source: Source, *, cutoff: datetime | None = None
+) -> list[Event]:
     """Parse one rotation matrix into per-date block placeholders."""
+    cutoff = _resolve_cutoff(cutoff)
     config = _resolve_config(source)
     calendar = load_default_calendar(source.academic_year)
     grids = matrix_week_grids(data)
@@ -129,8 +133,10 @@ def parse_year_matrix(data: bytes, source: Source) -> list[Event]:
     events: list[Event] = []
     for grid in grids:
         teaching = _teaching_columns(grid, calendar, config)
-        morning = _grid_text_events(grid, source, teaching, config)
-        morning += _color_morning_events(grid, source, teaching, graphics, data, config)
+        morning = _grid_text_events(grid, source, teaching, config, cutoff)
+        morning += _color_morning_events(
+            grid, source, teaching, graphics, data, config, cutoff
+        )
         if not morning and _has_group_rows(grid):
             logger.warning(
                 "page %s table %s: group rows present but no morning assignments",
@@ -139,8 +145,26 @@ def parse_year_matrix(data: bytes, source: Source) -> list[Event]:
             )
         events.extend(morning)
     for grid in afternoon:
-        events.extend(_afternoon_events(grid, source, calendar, config))
+        events.extend(_afternoon_events(grid, source, calendar, config, cutoff))
     return sorted(events)
+
+
+def _resolve_cutoff(cutoff: datetime | None) -> datetime:
+    """Real Warsaw clock by default; tests pin it with a tz-aware value."""
+    if cutoff is None:
+        return warsaw_now()
+    if cutoff.tzinfo is None or cutoff.utcoffset() is None:
+        raise ValueError("cutoff must be timezone-aware")
+    return cutoff
+
+
+def _current_dates(
+    dates: list[date],
+    hours: tuple[int, int, int, int],
+    cutoff: datetime,
+) -> list[date]:
+    """Teaching dates whose block has not ended yet."""
+    return [day for day in dates if not is_past_block(day, hours, cutoff)]
 
 
 def _validate_groups(
@@ -215,13 +239,26 @@ def _color_morning_events(
     graphics: dict[int, tuple[list[Word], list[Fill]]],
     data: bytes,
     config: _MatrixConfig,
+    cutoff: datetime,
 ) -> list[Event]:
     """Morning block events resolved from cell fills via the legend."""
+    current_teaching = {
+        column: resolved
+        for column, resolved in teaching.items()
+        if _current_dates(resolved.dates, config.block_hours, cutoff)
+    }
+    if not current_teaching:
+        return []
     words, fills = _graphics_for(data, graphics, grid.page)
-    column_weeks = {column: resolved.week for column, resolved in teaching.items()}
+    column_weeks = {
+        column: resolved.week for column, resolved in current_teaching.items()
+    }
     events: list[Event] = []
     for assignment in color_assignments(words, fills, grid, column_weeks):
-        resolved = teaching[assignment.column]
+        resolved = current_teaching[assignment.column]
+        current = _current_dates(resolved.dates, config.block_hours, cutoff)
+        if not current:
+            continue
         events.extend(
             _block_events(
                 grid,
@@ -231,7 +268,7 @@ def _color_morning_events(
                 assignment.subject,
                 None,
                 assignment.week,
-                resolved.dates,
+                current,
                 config.block_hours,
             )
         )
@@ -254,6 +291,7 @@ def _afternoon_events(
     source: Source,
     calendar: TeachingCalendar,
     config: _MatrixConfig,
+    cutoff: datetime,
 ) -> list[Event]:
     """Afternoon sessions expanded from a caption week range to single dates."""
     iso_days = [_weekday_iso(label, grid) for label in grid.weekdays]
@@ -271,6 +309,11 @@ def _afternoon_events(
             if cell is None or not str(cell).strip():
                 continue
             weekday = grid.weekdays[day_index]
+            current = _current_session_dates(
+                grid, calendar, config, iso_days[day_index], cutoff
+            )
+            if not current:
+                continue
             for token in str(cell).strip().split():
                 subject = _resolve_or_raise(
                     token, grid.page, grid.table, row_number, day_index + 1, config
@@ -286,9 +329,31 @@ def _afternoon_events(
                         weekday,
                         iso_days[day_index],
                         config,
+                        cutoff,
                     )
                 )
     return events
+
+
+def _current_session_dates(
+    grid: AfternoonGrid,
+    calendar: TeachingCalendar,
+    config: _MatrixConfig,
+    iso_day: int,
+    cutoff: datetime,
+) -> list[date]:
+    """Future session dates across the caption week range for one weekday."""
+    dates: list[date] = []
+    for week in range(grid.start_week, grid.end_week + 1):
+        matching = _dates_for_weekday(
+            week_dates(calendar, config.system, week), iso_day
+        )
+        dates.extend(
+            day
+            for day in matching
+            if not is_past_block(day, config.afternoon_hours, cutoff)
+        )
+    return dates
 
 
 def _session_events(
@@ -301,6 +366,7 @@ def _session_events(
     weekday: str,
     iso_day: int,
     config: _MatrixConfig,
+    cutoff: datetime,
 ) -> list[Event]:
     """One afternoon event per matching date across the caption week range."""
     events: list[Event] = []
@@ -319,6 +385,8 @@ def _session_events(
             )
             continue
         for day in matching:
+            if is_past_block(day, config.afternoon_hours, cutoff):
+                continue
             events.append(
                 _event_on_day(
                     source,
@@ -364,6 +432,7 @@ def _grid_text_events(
     source: Source,
     teaching: dict[int, _TeachingColumn],
     config: _MatrixConfig,
+    cutoff: datetime,
 ) -> list[Event]:
     """Text-cell events in one matrix grid: morning blocks plus e-learning rows."""
     events: list[Event] = []
@@ -376,7 +445,7 @@ def _grid_text_events(
             group = str(raw_label).strip()
             events.extend(
                 _morning_row_events(
-                    grid, source, row, row_number, group, teaching, config
+                    grid, source, row, row_number, group, teaching, config, cutoff
                 )
             )
             continue
@@ -394,6 +463,7 @@ def _grid_text_events(
                     teaching,
                     groups,
                     config,
+                    cutoff,
                 )
             )
             continue
@@ -414,6 +484,7 @@ def _lecture_events(
     teaching: dict[int, _TeachingColumn],
     groups: list[str],
     config: _MatrixConfig,
+    cutoff: datetime,
 ) -> list[Event]:
     """Year-wide e-learning lectures fanned out to one event per file group.
 
@@ -430,6 +501,22 @@ def _lecture_events(
         cell = row[column]
         if cell is None or not str(cell).strip():
             continue
+        original_matching = _dates_for_weekday(resolved.dates, iso_day)
+        if not original_matching:
+            logger.warning(
+                "skipping %s lecture with no date in teaching week %s "
+                "(page %s table %s)",
+                weekday,
+                resolved.week,
+                grid.page,
+                grid.table,
+            )
+            continue
+        current_matching = _dates_for_weekday(
+            _current_dates(resolved.dates, config.lecture_hours, cutoff), iso_day
+        )
+        if not current_matching:
+            continue
         if not config.lecture_fanout_all_groups:
             raise ValueError(
                 f"source {source.key!r} page {grid.page} table {grid.table} "
@@ -439,19 +526,8 @@ def _lecture_events(
             subject = _resolve_or_raise(
                 token, grid.page, grid.table, row_number, column, config
             )
-            matching = _dates_for_weekday(resolved.dates, iso_day)
-            if not matching:
-                logger.warning(
-                    "skipping %s lecture with no date in teaching week %s "
-                    "(page %s table %s)",
-                    weekday,
-                    resolved.week,
-                    grid.page,
-                    grid.table,
-                )
-                continue
             for group in groups:
-                for day in matching:
+                for day in current_matching:
                     events.append(
                         _event_on_day(
                             source,
@@ -489,6 +565,7 @@ def _morning_row_events(
     group: str,
     teaching: dict[int, _TeachingColumn],
     config: _MatrixConfig,
+    cutoff: datetime,
 ) -> list[Event]:
     """Morning blocks from one group row's text cells; electives stay silent."""
     events: list[Event] = []
@@ -501,6 +578,9 @@ def _morning_row_events(
         cell_text = str(cell).strip()
         if cell_text.casefold() in config.session_labels:
             logger.debug("skipping elective/session label %r", cell_text)
+            continue
+        current = _current_dates(resolved.dates, config.block_hours, cutoff)
+        if not current:
             continue
         for token in cell_text.split():
             subject = _resolve_or_raise(
@@ -515,7 +595,7 @@ def _morning_row_events(
                     subject,
                     token,
                     resolved.week,
-                    resolved.dates,
+                    current,
                     config.block_hours,
                 )
             )

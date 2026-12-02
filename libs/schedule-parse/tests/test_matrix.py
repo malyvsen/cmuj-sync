@@ -9,6 +9,8 @@ from teaching_calendar import WeekGrid
 import schedule_parse.matrix as matrix_mod
 from schedule_parse import PARSERS, ScheduleParser, parse_year_matrix
 
+CUTOFF = datetime(2026, 9, 1, 12, 0, tzinfo=WARSAW_TZ)
+
 
 @pytest.fixture()
 def source():
@@ -119,7 +121,7 @@ def afternoon_matrix_pdf(header, body, caption, caption_x=20.0):
 
 def test_parser_satisfies_the_shared_interface(source, matrix_bytes):
     parser: ScheduleParser = parse_year_matrix
-    assert len(parser(matrix_bytes, source)) == 20
+    assert len(parser(matrix_bytes, source, cutoff=CUTOFF)) == 20
     assert set(PARSERS) == {
         "rotation-matrix",
         "neurology-rozpis",
@@ -129,7 +131,7 @@ def test_parser_satisfies_the_shared_interface(source, matrix_bytes):
 
 
 def test_block_placeholders_cover_every_teaching_date(source, matrix_bytes):
-    events = parse_year_matrix(matrix_bytes, source)
+    events = parse_year_matrix(matrix_bytes, source, cutoff=CUTOFF)
     neu_8 = [
         event
         for event in events
@@ -163,21 +165,21 @@ def test_block_placeholders_cover_every_teaching_date(source, matrix_bytes):
 
 
 def test_multiplier_code_resolves(source, matrix_bytes):
-    events = parse_year_matrix(matrix_bytes, source)
+    events = parse_year_matrix(matrix_bytes, source, cutoff=CUTOFF)
     pm_10 = [event for event in events if event.group == "10"]
     assert len(pm_10) == 5
     assert {event.subject for event in pm_10} == {"Prawo i deontologia lekarska"}
 
 
 def test_session_gap_and_legend_rows_emit_nothing(source, matrix_bytes):
-    events = parse_year_matrix(matrix_bytes, source)
+    events = parse_year_matrix(matrix_bytes, source, cutoff=CUTOFF)
     assert all(event.group in {"8", "9", "10"} for event in events)
     assert len(events) == 20
 
 
 def test_non_group_row_with_codes_warns(source, matrix_bytes, caplog):
     with caplog.at_level("WARNING"):
-        parse_year_matrix(matrix_bytes, source)
+        parse_year_matrix(matrix_bytes, source, cutoff=CUTOFF)
     assert "Uwagi" in caplog.text
 
 
@@ -188,7 +190,7 @@ def test_elective_label_under_teaching_week_emits_nothing(source):
             ["8", "Fakultety / Zajęcia dowolne", "Neu"],
         ]
     )
-    events = parse_year_matrix(data, source)
+    events = parse_year_matrix(data, source, cutoff=CUTOFF)
     assert len(events) == 5
     assert all(event.subject == "Neurologia" for event in events)
 
@@ -204,7 +206,7 @@ def test_unknown_abbreviation_raises_with_cell_logged(source, caplog):
         caplog.at_level("ERROR"),
         pytest.raises(ValueError, match="unrecognized subject abbreviation"),
     ):
-        parse_year_matrix(data, source)
+        parse_year_matrix(data, source, cutoff=CUTOFF)
     assert "XYZ" in caplog.text
 
 
@@ -216,7 +218,7 @@ def test_real_subject_under_non_teaching_week_raises(source):
         ]
     )
     with pytest.raises(ValueError, match="non-teaching week 18"):
-        parse_year_matrix(data, source)
+        parse_year_matrix(data, source, cutoff=CUTOFF)
 
 
 def test_winter_break_header_shards_warn_skip_without_events(source, caplog):
@@ -228,7 +230,7 @@ def test_winter_break_header_shards_warn_skip_without_events(source, caplog):
     )
     body = ["8"] + [""] * 15 + ["SESJA", "E", "OW"] + [""] * 3
     with caplog.at_level("WARNING"):
-        events = parse_year_matrix(matrix_pdf([header, body]), source)
+        events = parse_year_matrix(matrix_pdf([header, body]), source, cutoff=CUTOFF)
     assert events == []
     assert "18" in caplog.text
     assert "19" in caplog.text
@@ -244,7 +246,7 @@ def test_hand_built_grid_real_subject_under_gap_week_raises(source, monkeypatch)
     monkeypatch.setattr(matrix_mod, "matrix_week_grids", lambda data: [grid])
     monkeypatch.setattr(matrix_mod, "matrix_afternoon_grids", lambda data: [])
     with pytest.raises(ValueError, match="non-teaching week 18"):
-        parse_year_matrix(b"ignored", source)
+        parse_year_matrix(b"ignored", source, cutoff=CUTOFF)
 
 
 def test_hand_built_grid_session_shards_warn_skip(source, monkeypatch, caplog):
@@ -258,7 +260,7 @@ def test_hand_built_grid_session_shards_warn_skip(source, monkeypatch, caplog):
     monkeypatch.setattr(matrix_mod, "matrix_afternoon_grids", lambda data: [])
     monkeypatch.setattr(matrix_mod, "page_graphics", lambda data, page: ([], []))
     with caplog.at_level("WARNING"):
-        events = parse_year_matrix(b"ignored", source)
+        events = parse_year_matrix(b"ignored", source, cutoff=CUTOFF)
     assert events == []
     assert "18" in caplog.text
 
@@ -280,7 +282,7 @@ def test_group_mismatch_fails_fast(source):
         ]
     )
     with pytest.raises(ValueError, match="do not match"):
-        parse_year_matrix(data, mismatched)
+        parse_year_matrix(data, mismatched, cutoff=CUTOFF)
 
 
 def test_color_cells_resolve_via_legend(source):
@@ -304,7 +306,7 @@ def test_color_cells_resolve_via_legend(source):
             (None, "EBM"),
         ],
     )
-    events = parse_year_matrix(data, source)
+    events = parse_year_matrix(data, source, cutoff=CUTOFF)
     assert len(events) == 15
     neuro_8 = [
         event
@@ -330,7 +332,7 @@ def test_text_code_wins_over_fill(source):
         [(("8", [("Neu", LAR_BROWN), ("", None), ("", None), ("", None), ("", None)]))],
         [(NEURO_GREEN, "Neurologia"), (LAR_BROWN, "Medycyna pracy")],
     )
-    events = parse_year_matrix(data, source)
+    events = parse_year_matrix(data, source, cutoff=CUTOFF)
     assert len(events) == 5
     assert {event.subject for event in events} == {"Neurologia"}
     assert all("kod Neu" in event.description for event in events)
@@ -355,7 +357,7 @@ def test_unknown_fill_color_raises(source):
         [(NEURO_GREEN, "Neurologia")],
     )
     with pytest.raises(ValueError, match="unknown morning color"):
-        parse_year_matrix(data, source)
+        parse_year_matrix(data, source, cutoff=CUTOFF)
 
 
 def test_duplicate_swatch_colors_raise_ambiguous(source):
@@ -364,7 +366,7 @@ def test_duplicate_swatch_colors_raise_ambiguous(source):
         [(NEURO_GREEN, "Neurologia"), (NEURO_GREEN, "Duplikat")],
     )
     with pytest.raises(ValueError, match="ambiguous morning color"):
-        parse_year_matrix(data, source)
+        parse_year_matrix(data, source, cutoff=CUTOFF)
 
 
 def test_shifted_label_column_names_the_constant(source):
@@ -381,14 +383,14 @@ def test_shifted_label_column_names_the_constant(source):
     page.draw_rect(pymupdf.Rect(25, 100, 95, 114), fill=NEURO_GREEN)
     page.insert_textbox(pymupdf.Rect(120, 96, 400, 118), "Neurologia")
     with pytest.raises(ValueError, match="LABEL_COLUMN_X"):
-        parse_year_matrix(doc.tobytes(), source)
+        parse_year_matrix(doc.tobytes(), source, cutoff=CUTOFF)
 
 
 def test_empty_morning_grid_warns(source, caplog):
     # Blank elective weeks (weeks 15/34 on the real IV-rok matrix) emit nothing.
     data = matrix_pdf([["Grupa \\ Tydzień", "1"], ["8", ""]])
     with caplog.at_level("WARNING"):
-        assert parse_year_matrix(data, source) == []
+        assert parse_year_matrix(data, source, cutoff=CUTOFF) == []
     assert "no morning assignments" in caplog.text
 
 
@@ -398,7 +400,7 @@ def test_afternoon_sessions_expand_by_weekday(source):
         [["8", "EBM", "", "ZDR", ""]],
         "tydzien 1-2",
     )
-    events = parse_year_matrix(data, source)
+    events = parse_year_matrix(data, source, cutoff=CUTOFF)
     assert len(events) == 4
     by_day = {(event.start.day, event.start.month): event for event in events}
     tue = by_day[(6, 10)]
@@ -422,7 +424,7 @@ def test_afternoon_holiday_weekday_warn_skips(source, caplog):
         "tydzien 5-6",
     )
     with caplog.at_level("WARNING"):
-        events = parse_year_matrix(data, source)
+        events = parse_year_matrix(data, source, cutoff=CUTOFF)
     assert [event.start for event in events] == [
         datetime(2026, 11, 4, 14, 30, tzinfo=WARSAW_TZ)
     ]
@@ -436,7 +438,7 @@ def test_afternoon_unknown_week_raises(source):
         "tydzien 16-17",
     )
     with pytest.raises(KeyError, match="unknown teaching week"):
-        parse_year_matrix(data, source)
+        parse_year_matrix(data, source, cutoff=CUTOFF)
 
 
 def test_afternoon_unknown_code_raises(source, caplog):
@@ -449,7 +451,7 @@ def test_afternoon_unknown_code_raises(source, caplog):
         caplog.at_level("ERROR"),
         pytest.raises(ValueError, match="unrecognized subject abbreviation"),
     ):
-        parse_year_matrix(data, source)
+        parse_year_matrix(data, source, cutoff=CUTOFF)
     assert "XYZ" in caplog.text
 
 
@@ -459,7 +461,7 @@ def test_afternoon_hours_rows_ignored(source):
         [["8", "EBM", "", "", ""], ["Przedmiot", "30", "6", "", "36"]],
         "tydzien 1-2",
     )
-    events = parse_year_matrix(data, source)
+    events = parse_year_matrix(data, source, cutoff=CUTOFF)
     assert len(events) == 2
     assert {event.group for event in events} == {"8"}
 
@@ -474,7 +476,7 @@ def test_monday_lectures_fan_out_to_all_groups(source):
             ["Pn", "EBM", ""],
         ]
     )
-    events = parse_year_matrix(data, source)
+    events = parse_year_matrix(data, source, cutoff=CUTOFF)
     morning = [event for event in events if event.start.hour == 8]
     lectures = [event for event in events if event.start.hour == 14]
     assert len(morning) == 10
@@ -500,7 +502,7 @@ def test_monday_less_week_warn_skips(source, caplog):
         ]
     )
     with caplog.at_level("WARNING"):
-        events = parse_year_matrix(data, source)
+        events = parse_year_matrix(data, source, cutoff=CUTOFF)
     lectures = [event for event in events if event.start.hour == 14]
     assert len(lectures) == 1
     assert lectures[0].subject == "Prawo i deontologia lekarska"
@@ -518,7 +520,7 @@ def test_lecture_unknown_code_raises(source):
         ]
     )
     with pytest.raises(ValueError, match="unrecognized subject abbreviation"):
-        parse_year_matrix(data, source)
+        parse_year_matrix(data, source, cutoff=CUTOFF)
 
 
 def test_custom_subject_code_from_source():
@@ -536,7 +538,7 @@ def test_custom_subject_code_from_source():
             ["8", "KAR"],
         ]
     )
-    events = parse_year_matrix(data, custom)
+    events = parse_year_matrix(data, custom, cutoff=CUTOFF)
     assert len(events) == 5
     assert {event.subject for event in events} == {"Kardiologia"}
     assert events[0].title == "Kardiologia (blok 8)"
@@ -559,7 +561,7 @@ def test_custom_session_label_from_source_is_silent(caplog):
         ]
     )
     with caplog.at_level("WARNING"):
-        assert parse_year_matrix(data, custom) == []
+        assert parse_year_matrix(data, custom, cutoff=CUTOFF) == []
     assert "no morning assignments" in caplog.text
 
 
@@ -571,7 +573,7 @@ def test_unconfigured_session_label_raises_with_coordinates_and_hints(source):
         ]
     )
     with pytest.raises(ValueError) as excinfo:
-        parse_year_matrix(data, source)
+        parse_year_matrix(data, source, cutoff=CUTOFF)
     message = str(excinfo.value)
     assert "page 0 table 0 row 0 col 1" in message
     assert "'Neu'" in message
@@ -583,7 +585,7 @@ def test_monday_afternoon_column_expands(source):
         [["8", "EBM", ""]],
         "tydzien 1-2",
     )
-    events = parse_year_matrix(data, source)
+    events = parse_year_matrix(data, source, cutoff=CUTOFF)
     assert [event.start for event in events] == [
         datetime(2026, 10, 5, 14, 30, tzinfo=WARSAW_TZ),
         datetime(2026, 10, 12, 14, 30, tzinfo=WARSAW_TZ),
@@ -612,7 +614,7 @@ def test_medycyna_rodzinna_starts_at_730(source):
             (NEURO_GREEN, "Neurologia"),
         ],
     )
-    events = parse_year_matrix(data, source)
+    events = parse_year_matrix(data, source, cutoff=CUTOFF)
     rodzinna = [event for event in events if event.subject == "Medycyna rodzinna"]
     assert len(rodzinna) == 5
     assert all(event.start.hour == 7 and event.start.minute == 30 for event in rodzinna)
@@ -621,3 +623,22 @@ def test_medycyna_rodzinna_starts_at_730(source):
     neuro = [event for event in events if event.subject == "Neurologia"]
     assert len(neuro) == 5
     assert all(event.start.hour == 8 and event.start.minute == 0 for event in neuro)
+
+
+def test_past_week_with_unknown_code_skipped(source):
+    data = matrix_pdf(
+        [
+            ["Grupa \\ Tydzień", "1", "2"],
+            ["8", "XYZ", "Neu"],
+        ]
+    )
+    cutoff = datetime(2026, 10, 9, 12, 0, tzinfo=WARSAW_TZ)
+    events = parse_year_matrix(data, source, cutoff=cutoff)
+    assert len(events) == 5
+    assert all(event.subject == "Neurologia" for event in events)
+    assert all(event.start.day >= 9 for event in events)
+
+
+def test_past_only_matrix_parses_to_empty(source, matrix_bytes):
+    cutoff = datetime(2027, 3, 10, 12, 0, tzinfo=WARSAW_TZ)
+    assert parse_year_matrix(matrix_bytes, source, cutoff=cutoff) == []

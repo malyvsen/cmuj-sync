@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 import pymupdf
-from calendar_types import WARSAW_TZ, Event, SourceRef
+from calendar_types import WARSAW_TZ, Event, SourceRef, warsaw_now
 from cmuj_sources import Source
 from teaching_calendar import ascii_fold
 
@@ -16,6 +16,7 @@ from .shared import (
     DEFAULT_BLOCK_HOURS,
     academic_start_year,
     check_file_groups,
+    is_past_block,
     resolve_hours,
 )
 
@@ -65,12 +66,18 @@ class _TableLabels:
     data_start: int
 
 
-def parse_chirurgia(data: bytes, source: Source) -> list[Event]:
+def parse_chirurgia(
+    data: bytes, source: Source, *, cutoff: datetime | None = None
+) -> list[Event]:
     """Parse one Chirurgia block table into one event per matching date.
 
     The table names explicit month/weekday/day triples, so no teaching
     calendar is consulted; dates resolve straight from the academic year.
     """
+    if cutoff is None:
+        cutoff = warsaw_now()
+    if cutoff.tzinfo is None or cutoff.utcoffset() is None:
+        raise ValueError("cutoff must be timezone-aware")
     config = _ChirurgiaConfig(
         block_hours=resolve_hours(
             source.block_hours, "block_hours", source.key, DEFAULT_BLOCK_HOURS
@@ -97,6 +104,7 @@ def parse_chirurgia(data: bytes, source: Source) -> list[Event]:
                     source,
                     config,
                     start_year,
+                    cutoff,
                 )
                 events.extend(table_events)
                 file_groups |= table_groups
@@ -113,6 +121,7 @@ def _table_events(
     source: Source,
     config: _ChirurgiaConfig,
     start_year: int,
+    cutoff: datetime,
 ) -> tuple[list[Event], set[str]]:
     """Events plus dean groups from one block table."""
     labeled = _labeled_rows(rows, page, table, source)
@@ -143,6 +152,11 @@ def _table_events(
                 months, weekdays, dates, column, page, table, source, start_year
             )
             if day is None:
+                continue
+            if is_past_block(day, config.block_hours, cutoff):
+                past_code = _cell(cells, column)
+                if past_code and DEAN_PATTERN.match(past_code):
+                    file_groups.add(past_code)
                 continue
             code = _cell(cells, column)
             if not code:

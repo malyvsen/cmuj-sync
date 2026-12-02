@@ -9,12 +9,12 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 import openpyxl
-from calendar_types import WARSAW_TZ, Event, SourceRef
+from calendar_types import WARSAW_TZ, Event, SourceRef, warsaw_now
 from cmuj_sources import Source
 from openpyxl.cell.cell import Cell
 from openpyxl.worksheet.worksheet import Worksheet
 
-from .shared import academic_start_year, check_file_groups
+from .shared import academic_start_year, check_file_groups, is_past_block
 
 logger = logging.getLogger(__name__)
 
@@ -43,13 +43,19 @@ class _Header:
     subgroup_columns: dict[str, int]
 
 
-def parse_neurology_rozpis(data: bytes, source: Source) -> list[Event]:
+def parse_neurology_rozpis(
+    data: bytes, source: Source, *, cutoff: datetime | None = None
+) -> list[Event]:
     """Parse one department Rozpis workbook into one event per non-empty cell."""
+    if cutoff is None:
+        cutoff = warsaw_now()
+    if cutoff.tzinfo is None or cutoff.utcoffset() is None:
+        raise ValueError("cutoff must be timezone-aware")
     start_year = academic_start_year(source)
     workbook = openpyxl.load_workbook(io.BytesIO(data), data_only=True)
     try:
         sheet, headers = _find_headers(workbook, source, start_year)
-        return sorted(_read_events(sheet, source, headers, start_year))
+        return sorted(_read_events(sheet, source, headers, start_year, cutoff))
     finally:
         workbook.close()
 
@@ -218,6 +224,7 @@ def _read_events(
     source: Source,
     headers: list[_Header],
     start_year: int,
+    cutoff: datetime,
 ) -> list[Event]:
     events: list[Event] = []
     first = headers[0]
@@ -231,8 +238,12 @@ def _read_events(
         day = _parse_day(row[first.date_column - 1].value, start_year)
         if day is not None:
             current_day = day
+            if day < cutoff.date():
+                continue
         slot = _parse_slot(row[first.time_column - 1].value)
         if slot is None:
+            if current_day is not None and current_day < cutoff.date():
+                continue
             if any(
                 _has_class_signals(row, header, items) for header, items in per_block
             ):
@@ -246,6 +257,8 @@ def _read_events(
             raise ValueError(
                 f"sheet {first.sheet!r} row {row[0].row}: class before any date"
             )
+        if is_past_block(current_day, slot, cutoff):
+            continue
         for header, items in per_block:
             events.extend(_row_events(row, source, header, items, current_day, slot))
     return events

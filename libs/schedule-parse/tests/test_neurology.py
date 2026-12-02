@@ -8,6 +8,8 @@ from cmuj_sources import Source
 
 from schedule_parse import ScheduleParser, parse_neurology_rozpis
 
+CUTOFF = datetime(2026, 9, 1, 12, 0, tzinfo=WARSAW_TZ)
+
 GROUPS = ("8A", "8B", "8C", "11A", "11B", "11C")
 
 
@@ -128,11 +130,11 @@ def rozpis_bytes():
 
 def test_parser_satisfies_the_shared_interface(source, rozpis_bytes):
     parser: ScheduleParser = parse_neurology_rozpis
-    assert len(parser(rozpis_bytes, source)) == 11
+    assert len(parser(rozpis_bytes, source, cutoff=CUTOFF)) == 11
 
 
 def test_seminar_fans_out_to_every_subgroup(source, rozpis_bytes):
-    events = parse_neurology_rozpis(rozpis_bytes, source)
+    events = parse_neurology_rozpis(rozpis_bytes, source, cutoff=CUTOFF)
     seminars = [event for event in events if event.start.day == 2]
     assert len(seminars) == 6
     assert {event.group for event in seminars} == set(GROUPS)
@@ -149,7 +151,7 @@ def test_seminar_fans_out_to_every_subgroup(source, rozpis_bytes):
 
 
 def test_cwiczenia_use_embedded_places_and_skip_empty_cells(source, rozpis_bytes):
-    events = parse_neurology_rozpis(rozpis_bytes, source)
+    events = parse_neurology_rozpis(rozpis_bytes, source, cutoff=CUTOFF)
     day = sorted(
         event for event in events if event.start.day == 5 and event.start.month == 10
     )
@@ -164,7 +166,7 @@ def test_cwiczenia_use_embedded_places_and_skip_empty_cells(source, rozpis_bytes
 
 
 def test_shared_place_column_applies_to_plain_names(source, rozpis_bytes):
-    events = parse_neurology_rozpis(rozpis_bytes, source)
+    events = parse_neurology_rozpis(rozpis_bytes, source, cutoff=CUTOFF)
     late = [
         event for event in events if event.start.hour == 10 and event.start.day == 5
     ]
@@ -172,7 +174,7 @@ def test_shared_place_column_applies_to_plain_names(source, rozpis_bytes):
 
 
 def test_january_dates_roll_into_next_year(source, rozpis_bytes):
-    events = parse_neurology_rozpis(rozpis_bytes, source)
+    events = parse_neurology_rozpis(rozpis_bytes, source, cutoff=CUTOFF)
     january = [event for event in events if event.start.month == 1]
     assert len(january) == 1
     assert january[0].group == "8A"
@@ -181,8 +183,8 @@ def test_january_dates_roll_into_next_year(source, rozpis_bytes):
 
 
 def test_results_are_stable_across_reparses(source, rozpis_bytes):
-    first = parse_neurology_rozpis(rozpis_bytes, source)
-    second = parse_neurology_rozpis(rozpis_bytes, source)
+    first = parse_neurology_rozpis(rozpis_bytes, source, cutoff=CUTOFF)
+    second = parse_neurology_rozpis(rozpis_bytes, source, cutoff=CUTOFF)
     assert [event.stable_id for event in first] == [event.stable_id for event in second]
 
 
@@ -203,7 +205,7 @@ def test_group_mismatch_fails_fast(source):
         ]
     )
     with pytest.raises(ValueError, match="do not match"):
-        parse_neurology_rozpis(data, source)
+        parse_neurology_rozpis(data, source, cutoff=CUTOFF)
 
 
 def test_shifted_header_and_custom_subject(source):
@@ -238,7 +240,7 @@ def test_shifted_header_and_custom_subject(source):
             ],
         ]
     )
-    events = parse_neurology_rozpis(data, other)
+    events = parse_neurology_rozpis(data, other, cutoff=CUTOFF)
     assert len(events) == 6
     assert {event.group for event in events} == set(GROUPS)
     assert {event.subject for event in events} == {"Kardiologia"}
@@ -269,7 +271,7 @@ def test_typeless_row_with_classes_fails_fast(source):
         ]
     )
     with pytest.raises(ValueError, match="without a type"):
-        parse_neurology_rozpis(data, source)
+        parse_neurology_rozpis(data, source, cutoff=CUTOFF)
 
 
 def test_weekday_mismatch_fails_fast(source):
@@ -293,7 +295,7 @@ def test_weekday_mismatch_fails_fast(source):
         ]
     )
     with pytest.raises(ValueError, match="weekday"):
-        parse_neurology_rozpis(data, source)
+        parse_neurology_rozpis(data, source, cutoff=CUTOFF)
 
 
 DUAL_GROUPS = ("1A", "1B", "1C", "2A", "2B", "2C")
@@ -406,7 +408,7 @@ def dual_bytes():
 
 
 def test_dual_blocks_emit_per_block_events(dual_source, dual_bytes):
-    events = parse_neurology_rozpis(dual_bytes, dual_source)
+    events = parse_neurology_rozpis(dual_bytes, dual_source, cutoff=CUTOFF)
     assert len(events) == 11
     wl2 = [event for event in events if event.group in ("2A", "2B", "2C")]
     assert len(wl2) == 8
@@ -435,14 +437,14 @@ def test_dual_block_union_mismatch_fails_fast(dual_bytes):
         year="IV",
     )
     with pytest.raises(ValueError, match="do not match"):
-        parse_neurology_rozpis(dual_bytes, partial)
+        parse_neurology_rozpis(dual_bytes, partial, cutoff=CUTOFF)
 
 
 def test_miejsce_without_subgroups_fails_fast(dual_source):
     header = [2026, None, None, "Miejsce", "Temat seminarium"]
     data = workbook_bytes([header])
     with pytest.raises(ValueError, match="no subgroup columns"):
-        parse_neurology_rozpis(data, dual_source)
+        parse_neurology_rozpis(data, dual_source, cutoff=CUTOFF)
 
 
 def test_brak_marks_absence_without_a_type():
@@ -489,7 +491,7 @@ def test_brak_marks_absence_without_a_type():
             ],
         ]
     )
-    events = parse_neurology_rozpis(data, small)
+    events = parse_neurology_rozpis(data, small, cutoff=CUTOFF)
     assert [(event.group, event.title) for event in events] == [
         ("2A", "Neurologia ćwiczenia")
     ]
@@ -530,10 +532,55 @@ def test_join_note_names_exercises_without_a_type():
             ],
         ]
     )
-    events = parse_neurology_rozpis(data, small)
+    events = parse_neurology_rozpis(data, small, cutoff=CUTOFF)
     assert [(event.group, event.title) for event in events] == [
         ("2C", "Neurologia ćwiczenia"),
         ("2C", "Neurologia ćwiczenia"),
     ]
     assert events[0].description == "ĆWICZEŃ"
     assert events[1].description == "Z INNYMI GRUPAMI WL"
+
+
+def test_past_row_with_missing_type_skipped(source):
+    header = [2026, None, None, "Miejsce", *GROUPS, "Temat seminarium"]
+    data = workbook_bytes(
+        [
+            header,
+            [
+                "02.10 (pt)",
+                "8.30-10.00",
+                None,
+                None,
+                "A. Nowak",
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ],
+            [
+                "05.10 (pon)",
+                "8.30-10.00",
+                "Ćwiczenia",
+                None,
+                "J. Kowalski (B3)",
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ],
+        ]
+    )
+    cutoff = datetime(2026, 10, 3, 12, 0, tzinfo=WARSAW_TZ)
+    events = parse_neurology_rozpis(data, source, cutoff=cutoff)
+    assert len(events) == 1
+    assert events[0].group == "8A"
+    assert events[0].start == datetime(2026, 10, 5, 8, 30, tzinfo=WARSAW_TZ)
+
+
+def test_past_only_neurology_parses_to_empty(source, rozpis_bytes):
+    cutoff = datetime(2027, 2, 1, 12, 0, tzinfo=WARSAW_TZ)
+    assert parse_neurology_rozpis(rozpis_bytes, source, cutoff=cutoff) == []

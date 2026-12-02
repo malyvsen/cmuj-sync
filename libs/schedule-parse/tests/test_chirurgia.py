@@ -7,6 +7,8 @@ from cmuj_sources import Source
 
 from schedule_parse import ScheduleParser, parse_chirurgia
 
+CUTOFF = datetime(2026, 9, 1, 12, 0, tzinfo=WARSAW_TZ)
+
 
 @pytest.fixture()
 def source():
@@ -60,11 +62,11 @@ def chirurgia_bytes():
 
 def test_parser_satisfies_the_shared_interface(source, chirurgia_bytes):
     parser: ScheduleParser = parse_chirurgia
-    assert len(parser(chirurgia_bytes, source)) == 4
+    assert len(parser(chirurgia_bytes, source, cutoff=CUTOFF)) == 4
 
 
 def test_explicit_dates_emit_per_matching_group(source, chirurgia_bytes):
-    events = parse_chirurgia(chirurgia_bytes, source)
+    events = parse_chirurgia(chirurgia_bytes, source, cutoff=CUTOFF)
     assert [(event.group, event.start.day) for event in events] == [
         ("6", 2),
         ("5", 5),
@@ -96,7 +98,7 @@ def test_unknown_month_fails_fast(source):
         ]
     )
     with pytest.raises(ValueError, match="unknown month"):
-        parse_chirurgia(data, source)
+        parse_chirurgia(data, source, cutoff=CUTOFF)
 
 
 def test_weekday_mismatch_fails_fast(source):
@@ -112,7 +114,7 @@ def test_weekday_mismatch_fails_fast(source):
         ]
     )
     with pytest.raises(ValueError, match="weekday does not match"):
-        parse_chirurgia(data, source)
+        parse_chirurgia(data, source, cutoff=CUTOFF)
 
 
 def test_group_mismatch_fails_fast(source, chirurgia_bytes):
@@ -126,4 +128,30 @@ def test_group_mismatch_fails_fast(source, chirurgia_bytes):
         groups=("5", "7"),
     )
     with pytest.raises(ValueError, match="do not match"):
-        parse_chirurgia(chirurgia_bytes, other)
+        parse_chirurgia(chirurgia_bytes, other, cutoff=CUTOFF)
+
+
+def test_past_column_with_invalid_dean_skipped(source):
+    data = table_bytes(
+        [
+            ["Blok jesienny I", "", "", "", ""],
+            ["Tygodnie dydaktyczne", "1", "", "", ""],
+            ["Miesiac", "X", "X", "X", "X"],
+            ["Dzien tygodnia", "Pt", "Pn", "Wt", "Sr"],
+            ["Data", "2", "5", "6", "7"],
+            ["IV rok", "", "", "", ""],
+            ["Chirurgia (II Katedra Chirurgii)", "X", "5", "6", "5"],
+        ]
+    )
+    cutoff = datetime(2026, 10, 3, 12, 0, tzinfo=WARSAW_TZ)
+    events = parse_chirurgia(data, source, cutoff=cutoff)
+    assert [(event.group, event.start.day) for event in events] == [
+        ("5", 5),
+        ("6", 6),
+        ("5", 7),
+    ]
+
+
+def test_past_only_chirurgia_parses_to_empty(source, chirurgia_bytes):
+    cutoff = datetime(2026, 11, 1, 12, 0, tzinfo=WARSAW_TZ)
+    assert parse_chirurgia(chirurgia_bytes, source, cutoff=cutoff) == []

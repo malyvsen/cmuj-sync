@@ -10,11 +10,23 @@ from datetime import datetime
 from typing import cast
 
 import pymupdf
-from calendar_types import WARSAW_TZ, Event, SourceRef, TeachingCalendar, TeachingSystem
+from calendar_types import (
+    WARSAW_TZ,
+    Event,
+    SourceRef,
+    TeachingCalendar,
+    TeachingSystem,
+    warsaw_now,
+)
 from cmuj_sources import Source
 from teaching_calendar import load_default_calendar, week_dates
 
-from .shared import DEFAULT_BLOCK_HOURS, check_file_groups, resolve_hours
+from .shared import (
+    DEFAULT_BLOCK_HOURS,
+    check_file_groups,
+    is_past_block,
+    resolve_hours,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -91,7 +103,11 @@ class _TableResult:
 
 
 def parse_interna(
-    data: bytes, source: Source, subgroup: str | None = None
+    data: bytes,
+    source: Source,
+    subgroup: str | None = None,
+    *,
+    cutoff: datetime | None = None,
 ) -> list[Event]:
     """Parse one Interna semester PDF into one dated event per unit cell.
 
@@ -104,6 +120,10 @@ def parse_interna(
     whole-dean seminar cells always emit. When omitted,
     every Podgrupa's cells emit.
     """
+    if cutoff is None:
+        cutoff = warsaw_now()
+    if cutoff.tzinfo is None or cutoff.utcoffset() is None:
+        raise ValueError("cutoff must be timezone-aware")
     config = _resolve_config(source)
     calendar = load_default_calendar(source.academic_year)
     doc = pymupdf.open(stream=data)
@@ -136,6 +156,7 @@ def parse_interna(
                     offset,
                     locations,
                     subgroup,
+                    cutoff,
                 )
                 events.extend(result.events)
                 file_groups |= result.dean_groups
@@ -262,8 +283,10 @@ def _table_events(
     offset: int,
     locations: dict[str, str],
     subgroup: str | None = None,
+    cutoff: datetime | None = None,
 ) -> _TableResult:
     """Events plus file-level groups observed in one week table."""
+    assert cutoff is not None
     header = _week_header_row(rows, page, table, source)
     halves = _teaching_halves(rows[header], header, page, table, source, offset)
     subject = source.subject or DEFAULT_SUBJECT
@@ -330,6 +353,7 @@ def _table_events(
                         day_number,
                         unit_code,
                         locations,
+                        cutoff,
                     )
                 )
                 continue
@@ -349,6 +373,7 @@ def _table_events(
                     half,
                     code,
                     locations,
+                    cutoff,
                 )
             )
     return _TableResult(events, file_groups, file_subgroups)
@@ -450,10 +475,13 @@ def _seminar_events(
     day_number: int,
     unit_code: str | None,
     locations: dict[str, str],
+    cutoff: datetime,
 ) -> list[Event]:
     """Dated whole-group seminar event for one blue-block cell."""
     week_dates_list = week_dates(calendar, config.system, half.week)
     day = week_dates_list[day_number - 1]
+    if is_past_block(day, config.block_hours, cutoff):
+        return []
     if unit_code is None:
         unit_part = "unit not listed"
         location = ""
@@ -506,11 +534,15 @@ def _half_events(
     half: _TeachingHalf,
     code: str,
     locations: dict[str, str],
+    cutoff: datetime,
 ) -> list[Event]:
     """Dated events for one non-empty half-week cell."""
-    unit = _resolve_unit(code, page, table, row_number, half.column, source, config)
     half_dates = week_dates(calendar, config.system, half.week)
-    dates = half_dates[:2] if half.label == HALF_LABELS[0] else half_dates[2:]
+    raw = half_dates[:2] if half.label == HALF_LABELS[0] else half_dates[2:]
+    dates = [day for day in raw if not is_past_block(day, config.block_hours, cutoff)]
+    if not dates:
+        return []
+    unit = _resolve_unit(code, page, table, row_number, half.column, source, config)
     start_hour, start_minute, end_hour, end_minute = config.block_hours
     return [
         Event(

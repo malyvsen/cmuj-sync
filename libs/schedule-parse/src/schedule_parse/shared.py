@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import re
+from datetime import date, datetime
 
+from calendar_types import WARSAW_TZ
 from cmuj_sources import Source
 
 # Fallback block hours matching the current matrix file; per-source registry
@@ -63,3 +65,18 @@ def check_file_groups(source: Source, file_groups: set[str], found: str) -> None
             f"source {source.key!r} groups {sorted(source.groups)} "
             f"do not match {found} {sorted(file_groups)}"
         )
+
+
+def is_past_block(
+    day: date, block_hours: tuple[int, int, int, int], cutoff: datetime
+) -> bool:
+    """Whether a teaching date's block already ended (`end <= cutoff`)."""
+    end = datetime(
+        day.year,
+        day.month,
+        day.day,
+        block_hours[2],
+        block_hours[3],
+        tzinfo=WARSAW_TZ,
+    )
+    return end <= cutoff

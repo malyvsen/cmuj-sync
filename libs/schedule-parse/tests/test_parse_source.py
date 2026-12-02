@@ -38,14 +38,15 @@ def test_dispatches_over_parsers_table(monkeypatch):
     source = make_source()
     seen = {}
 
-    def fake_parser(data, parsed):
+    def fake_parser(data, parsed, *, cutoff=None):
         seen["data"] = data
         seen["source"] = parsed
+        seen["cutoff"] = cutoff
         return [make_event("Future", 6, source)]
 
     monkeypatch.setitem(schedule_parse.PARSERS, "neurology-rozpis", fake_parser)
     events = parse_source(source, b"data", cutoff=CUTOFF)
-    assert seen == {"data": b"data", "source": source}
+    assert seen == {"data": b"data", "source": source, "cutoff": CUTOFF}
     assert [event.title for event in events] == ["Future"]
 
 
@@ -54,7 +55,9 @@ def test_post_filter_enforces_current_only(monkeypatch):
     past = make_event("Past", 2, source)
     future = make_event("Future", 6, source)
     monkeypatch.setitem(
-        schedule_parse.PARSERS, "neurology-rozpis", lambda data, src: [past, future]
+        schedule_parse.PARSERS,
+        "neurology-rozpis",
+        lambda data, src, *, cutoff=None: [past, future],
     )
     events = parse_source(source, b"data", cutoff=CUTOFF)
     assert [event.title for event in events] == ["Future"]
@@ -64,13 +67,14 @@ def test_forwards_subgroup_to_interna(monkeypatch):
     source = make_source(kind="interna")
     captured = {}
 
-    def fake_interna(data, parsed, subgroup=None):
+    def fake_interna(data, parsed, subgroup=None, *, cutoff=None):
         captured["subgroup"] = subgroup
+        captured["cutoff"] = cutoff
         return [make_event("Future", 6, source)]
 
     monkeypatch.setattr(schedule_parse, "parse_interna", fake_interna)
     events = parse_source(source, b"data", subgroup="8.1.1", cutoff=CUTOFF)
-    assert captured == {"subgroup": "8.1.1"}
+    assert captured == {"subgroup": "8.1.1", "cutoff": CUTOFF}
     assert len(events) == 1
 
 
@@ -79,7 +83,9 @@ def test_none_cutoff_uses_warsaw_clock(monkeypatch):
     past = make_event("Past", 2, source)
     future = make_event("Future", 6, source)
     monkeypatch.setitem(
-        schedule_parse.PARSERS, "neurology-rozpis", lambda data, src: [past, future]
+        schedule_parse.PARSERS,
+        "neurology-rozpis",
+        lambda data, src, *, cutoff=None: [past, future],
     )
     monkeypatch.setattr(schedule_parse, "warsaw_now", lambda: CUTOFF)
     assert [event.title for event in parse_source(source, b"data")] == ["Future"]

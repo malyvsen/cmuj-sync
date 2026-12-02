@@ -17,7 +17,9 @@ from .neurology import parse_neurology_rozpis
 class ScheduleParser(Protocol):
     """One interface every format module implements."""
 
-    def __call__(self, data: bytes, source: Source) -> list[Event]: ...
+    def __call__(
+        self, data: bytes, source: Source, *, cutoff: datetime | None = None
+    ) -> list[Event]: ...
 
 
 PARSERS: dict[SourceKind, ScheduleParser] = {
@@ -57,7 +59,7 @@ def parse_source(
     if cutoff.tzinfo is None or cutoff.utcoffset() is None:
         raise ValueError("cutoff must be timezone-aware")
     if source.kind == "interna":
-        events = parse_interna(data, source, subgroup=subgroup)
+        events = parse_interna(data, source, subgroup=subgroup, cutoff=cutoff)
     else:
-        events = PARSERS[source.kind](data, source)
+        events = PARSERS[source.kind](data, source, cutoff=cutoff)
     return [event for event in events if event.is_current(cutoff)]
