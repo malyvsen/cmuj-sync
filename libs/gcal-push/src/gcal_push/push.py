@@ -66,8 +66,9 @@ def push(
     id resolves to the auto-managed ``CMUJ`` calendar; an explicit id is
     used verbatim with no lookup.
 
-    Only events that have not ended yet (``end > cutoff``) are touched; past
-    history is never inserted or patched. Orphan pruning is a separate
+    Only events ending after ``cutoff`` are touched; the run passes Warsaw
+    midnight so today's full day syncs (including already-ended morning
+    blocks) while days before today never insert. Orphan pruning is a separate
     `prune` call so partial runs never delete another source's live events.
     """
     current = resolve_cutoff(cutoff)

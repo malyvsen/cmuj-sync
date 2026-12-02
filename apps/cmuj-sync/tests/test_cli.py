@@ -272,7 +272,7 @@ def test_run_skips_non_covering_sources(monkeypatch, capsys):
     def fake_parse_source(source, data, *, subgroup=None, cutoff=None):
         assert source.key == "matrix-iv"
         assert data == b"matrix"
-        assert cutoff == FIXED_NOW
+        assert cutoff == datetime(2026, 9, 1, 0, 0, tzinfo=WARSAW_TZ)
         return [event]
 
     monkeypatch.setattr(cli_module, "parse_source", fake_parse_source)
@@ -569,9 +569,10 @@ def test_run_threads_single_cutoff(monkeypatch, capsys):
     stub_student(monkeypatch, "IV", "8A")
     assert main(["run"]) == 0
     assert len(calls) == 1
-    assert captured["parse"] == FIXED_NOW
-    assert captured["push"] == FIXED_NOW
-    assert captured["prune"] == FIXED_NOW
+    expected = datetime(2026, 9, 1, 0, 0, tzinfo=WARSAW_TZ)
+    assert captured["parse"] == expected
+    assert captured["push"] == expected
+    assert captured["prune"] == expected
 
 
 def test_run_dry_run_short_circuits_before_service(monkeypatch, capsys):

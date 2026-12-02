@@ -27,6 +27,19 @@ def resolve_cutoff(cutoff: datetime | None = None) -> datetime:
     return cutoff
 
 
+def start_of_warsaw_day(moment: datetime | None = None) -> datetime:
+    """Midnight Europe/Warsaw for the day containing `moment`.
+
+    The run cutoff floors to this so today's full day syncs (including
+    already-ended morning blocks) while days before today never insert.
+    `None` means the real Warsaw clock; aware input in any zone is read
+    as its Warsaw calendar day.
+    """
+    current = resolve_cutoff(moment)
+    warsaw = current.astimezone(WARSAW_TZ)
+    return datetime(warsaw.year, warsaw.month, warsaw.day, tzinfo=WARSAW_TZ)
+
+
 TeachingSystem = Literal["five_day", "four_day"]
 TeachingCalendar = Mapping[tuple[TeachingSystem, int], Sequence[date]]
 

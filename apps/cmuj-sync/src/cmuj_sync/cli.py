@@ -8,7 +8,7 @@ import sys
 from collections import Counter
 from datetime import datetime
 
-from calendar_types import Event, warsaw_now
+from calendar_types import Event, start_of_warsaw_day, warsaw_now
 from cmuj_sources import FetchError, Source, fetch_url, list_sources
 from gcal_push import PushSummary, matches_group, prune, push
 from schedule_parse import PARSERS, parse_source
@@ -48,7 +48,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def run(args: argparse.Namespace) -> int:
-    cutoff = warsaw_now()
+    cutoff = start_of_warsaw_day(warsaw_now())
     config = load_student_config()
     sources = _resolve_sources(config.year)
     covering: list[Source] = []
