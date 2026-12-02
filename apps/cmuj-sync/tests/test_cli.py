@@ -3,6 +3,7 @@ import threading
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
+from typing import Any
 
 import openpyxl
 import pytest
@@ -54,6 +55,37 @@ def rozpis_bytes():
             None,
             None,
             None,
+        ]
+    )
+    buffer = BytesIO()
+    workbook.save(buffer)
+    workbook.close()
+    return buffer.getvalue()
+
+
+def same_day_two_slot_bytes():
+    """Two morning slots on one day, for midday-run regression coverage."""
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    sheet.append([2026, None, None, "Miejsce", *GROUPS, "Temat seminarium"])
+    sheet.append(
+        [
+            "02.10 (pt)",
+            "8.30-10.00",
+            "Seminarium",
+            "NSSU1",
+            *["A. Nowak"] * 6,
+            "Poranny temat",
+        ]
+    )
+    sheet.append(
+        [
+            None,
+            "10.15-11.45",
+            "Seminarium",
+            "NSSU1",
+            *["J. Kowalski"] * 6,
+            "Drugi temat",
         ]
     )
     buffer = BytesIO()
@@ -588,36 +620,9 @@ def test_run_midday_keeps_same_day_morning_slots(monkeypatch, capsys):
     monkeypatch.setattr(cli_module, "list_sources", lambda: [source])
     midday = datetime(2026, 10, 2, 12, 0, tzinfo=WARSAW_TZ)
     monkeypatch.setattr(cli_module, "warsaw_now", lambda: midday)
-    workbook = openpyxl.Workbook()
-    sheet = workbook.active
-    sheet.append([2026, None, None, "Miejsce", *GROUPS, "Temat seminarium"])
-    sheet.append(
-        [
-            "02.10 (pt)",
-            "8.30-10.00",
-            "Seminarium",
-            "NSSU1",
-            *["A. Nowak"] * 6,
-            "Poranny temat",
-        ]
-    )
-    sheet.append(
-        [
-            None,
-            "10.15-11.45",
-            "Seminarium",
-            "NSSU1",
-            *["J. Kowalski"] * 6,
-            "Drugi temat",
-        ]
-    )
-    buffer = BytesIO()
-    workbook.save(buffer)
-    workbook.close()
-    data = buffer.getvalue()
-    monkeypatch.setattr(cli_module, "fetch_url", lambda url: data)
+    monkeypatch.setattr(cli_module, "fetch_url", lambda url: same_day_two_slot_bytes())
     real_parse = cli_module.parse_source
-    captured: dict[str, object] = {}
+    captured: dict[str, Any] = {}
 
     def spy_parse(src, payload, *, subgroup=None, cutoff=None):
         captured["parse"] = cutoff
@@ -638,13 +643,11 @@ def test_run_midday_keeps_same_day_morning_slots(monkeypatch, capsys):
     monkeypatch.setattr(cli_module, "prune", fake_prune)
     stub_student(monkeypatch, "IV", "8A")
     assert main(["run"]) == 0
-    midnight = datetime(2026, 10, 2, 0, 0, tzinfo=WARSAW_TZ)
-    assert captured["parse"] == midnight
-    assert captured["push"] == midnight
-    assert captured["prune"] == midnight
-    selected = captured["events"]
-    assert isinstance(selected, list) and len(selected) == 2
-    assert sorted(event.start for event in selected) == [
+    expected = datetime(2026, 10, 2, 0, 0, tzinfo=WARSAW_TZ)
+    assert captured["parse"] == expected
+    assert captured["push"] == expected
+    assert captured["prune"] == expected
+    assert sorted(event.start for event in captured["events"]) == [
         datetime(2026, 10, 2, 8, 30, tzinfo=WARSAW_TZ),
         datetime(2026, 10, 2, 10, 15, tzinfo=WARSAW_TZ),
     ]

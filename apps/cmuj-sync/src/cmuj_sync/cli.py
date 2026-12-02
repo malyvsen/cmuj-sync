@@ -48,6 +48,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def run(args: argparse.Namespace) -> int:
+    # Day-floored so today's full day syncs (including already-ended morning
+    # blocks) while days before today never insert.
     cutoff = start_of_warsaw_day(warsaw_now())
     config = load_student_config()
     sources = _resolve_sources(config.year)

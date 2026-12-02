@@ -50,10 +50,8 @@ def parse_source(
     """Parse one source file, returning only events ending after `cutoff`.
 
     The single choke point for every format: kind dispatch over `PARSERS`,
-    Interna subgroup forwarding, and a current-only post-filter so the day
-    guarantee holds even if one parser misses a past path. Callers pass
-    Warsaw midnight so today's full day syncs (including already-ended
-    morning blocks) while days before today never insert. `None` means the
+    Interna subgroup forwarding, and a current-only post-filter so the time
+    guarantee holds even if one parser misses a past path. `None` means the
     real Warsaw clock.
     """
     cutoff = resolve_cutoff(cutoff)

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import UTC, datetime
 
 import pytest
 
@@ -110,6 +110,10 @@ def test_start_of_warsaw_day_floors_midday_to_midnight():
     start = start_of_warsaw_day(midday)
     assert start == datetime(2026, 9, 1, 0, 0, tzinfo=WARSAW_TZ)
     assert start.tzinfo is WARSAW_TZ
+    late_utc = datetime(2026, 9, 1, 23, 30, tzinfo=UTC)
+    assert start_of_warsaw_day(late_utc) == datetime(2026, 9, 2, 0, 0, tzinfo=WARSAW_TZ)
+    with pytest.raises(ValueError, match="timezone-aware"):
+        start_of_warsaw_day(datetime(2026, 9, 1, 12, 0))  # type: ignore[arg-type]
 
 
 def test_naive_datetimes_rejected():
