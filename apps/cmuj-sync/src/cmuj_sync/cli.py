@@ -67,18 +67,18 @@ def run(args: argparse.Namespace) -> int:
             f"unknown group {config.group!r} for year {config.year!r}: "
             f"expected one of {known_display}"
         )
-    events: list[Event] = []
     interna_subgroup = _require_interna_subgroup(
         covering, config.group, config.interna_subgroup
     )
-    parsed = 0
+    group_events: list[Event] = []
+    parsed_sources = 0
     for source in covering:
         loaded = _load_source(source, interna_subgroup, cutoff, config.group)
         if loaded is None:
             continue
-        parsed += 1
-        events.extend(loaded)
-    if parsed == 0:
+        parsed_sources += 1
+        group_events.extend(loaded)
+    if parsed_sources == 0:
         raise ValueError(
             f"no covering sources parsed for year {config.year!r} "
             f"group {config.group!r}"
@@ -86,12 +86,12 @@ def run(args: argparse.Namespace) -> int:
     matrix_urls = {
         source.url for source in covering if source.kind == "rotation-matrix"
     }
-    selected = _drop_overlapped_matrix_placeholders(events, matrix_urls)
+    selected = _drop_overlapped_matrix_placeholders(group_events, matrix_urls)
     if args.dry_run:
         current = sum(1 for event in selected if event.is_current(cutoff))
         print(f"would upsert {current} events for group {config.group}")
         return 0
-    summary = push(
+    upserted = push(
         selected,
         calendar_id=args.calendar_id,
         group=config.group,
@@ -99,7 +99,7 @@ def run(args: argparse.Namespace) -> int:
         year=config.year,
         cutoff=cutoff,
     )
-    if parsed == len(covering):
+    if parsed_sources == len(covering):
         deleted = prune(
             selected,
             calendar_id=args.calendar_id,
@@ -110,20 +110,20 @@ def run(args: argparse.Namespace) -> int:
     else:
         logger.warning(
             "skipping prune: only %s of %s covering sources parsed",
-            parsed,
+            parsed_sources,
             len(covering),
         )
         deleted = 0
-    combined = PushSummary(
-        inserted=summary.inserted,
-        updated=summary.updated,
-        unchanged=summary.unchanged,
+    summary = PushSummary(
+        inserted=upserted.inserted,
+        updated=upserted.updated,
+        unchanged=upserted.unchanged,
         deleted=deleted,
     )
     print(
-        f"inserted={combined.inserted} "
-        f"updated={combined.updated} unchanged={combined.unchanged} "
-        f"deleted={combined.deleted}"
+        f"inserted={summary.inserted} "
+        f"updated={summary.updated} unchanged={summary.unchanged} "
+        f"deleted={summary.deleted}"
     )
     return 0
 

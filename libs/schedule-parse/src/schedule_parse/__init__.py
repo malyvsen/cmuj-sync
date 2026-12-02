@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Protocol
 
-from calendar_types import Event, warsaw_now
+from calendar_types import Event, resolve_cutoff
 from cmuj_sources import Source, SourceKind
 
 from .chirurgia import parse_chirurgia
@@ -54,10 +54,7 @@ def parse_source(
     guarantee holds even if one parser misses a past path. `None` means the
     real Warsaw clock.
     """
-    if cutoff is None:
-        cutoff = warsaw_now()
-    if cutoff.tzinfo is None or cutoff.utcoffset() is None:
-        raise ValueError("cutoff must be timezone-aware")
+    cutoff = resolve_cutoff(cutoff)
     if source.kind == "interna":
         events = parse_interna(data, source, subgroup=subgroup, cutoff=cutoff)
     else:

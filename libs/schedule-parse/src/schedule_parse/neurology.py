@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 import openpyxl
-from calendar_types import WARSAW_TZ, Event, SourceRef, warsaw_now
+from calendar_types import WARSAW_TZ, Event, SourceRef, resolve_cutoff
 from cmuj_sources import Source
 from openpyxl.cell.cell import Cell
 from openpyxl.worksheet.worksheet import Worksheet
@@ -47,10 +47,7 @@ def parse_neurology_rozpis(
     data: bytes, source: Source, *, cutoff: datetime | None = None
 ) -> list[Event]:
     """Parse one department Rozpis workbook into one event per non-empty cell."""
-    if cutoff is None:
-        cutoff = warsaw_now()
-    if cutoff.tzinfo is None or cutoff.utcoffset() is None:
-        raise ValueError("cutoff must be timezone-aware")
+    cutoff = resolve_cutoff(cutoff)
     start_year = academic_start_year(source)
     workbook = openpyxl.load_workbook(io.BytesIO(data), data_only=True)
     try:

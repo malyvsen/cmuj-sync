@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 import pymupdf
-from calendar_types import WARSAW_TZ, Event, SourceRef, warsaw_now
+from calendar_types import WARSAW_TZ, Event, SourceRef, resolve_cutoff
 from cmuj_sources import Source
 from teaching_calendar import ascii_fold
 
@@ -74,10 +74,7 @@ def parse_chirurgia(
     The table names explicit month/weekday/day triples, so no teaching
     calendar is consulted; dates resolve straight from the academic year.
     """
-    if cutoff is None:
-        cutoff = warsaw_now()
-    if cutoff.tzinfo is None or cutoff.utcoffset() is None:
-        raise ValueError("cutoff must be timezone-aware")
+    cutoff = resolve_cutoff(cutoff)
     config = _ChirurgiaConfig(
         block_hours=resolve_hours(
             source.block_hours, "block_hours", source.key, DEFAULT_BLOCK_HOURS

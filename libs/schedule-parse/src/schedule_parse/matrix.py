@@ -15,7 +15,7 @@ from calendar_types import (
     SourceRef,
     TeachingCalendar,
     TeachingSystem,
-    warsaw_now,
+    resolve_cutoff,
 )
 from cmuj_sources import Source
 from teaching_calendar import (
@@ -123,7 +123,7 @@ def parse_year_matrix(
     data: bytes, source: Source, *, cutoff: datetime | None = None
 ) -> list[Event]:
     """Parse one rotation matrix into per-date block placeholders."""
-    cutoff = _resolve_cutoff(cutoff)
+    cutoff = resolve_cutoff(cutoff)
     config = _resolve_config(source)
     calendar = load_default_calendar(source.academic_year)
     grids = matrix_week_grids(data)
@@ -147,15 +147,6 @@ def parse_year_matrix(
     for grid in afternoon:
         events.extend(_afternoon_events(grid, source, calendar, config, cutoff))
     return sorted(events)
-
-
-def _resolve_cutoff(cutoff: datetime | None) -> datetime:
-    """Real Warsaw clock by default; tests pin it with a tz-aware value."""
-    if cutoff is None:
-        return warsaw_now()
-    if cutoff.tzinfo is None or cutoff.utcoffset() is None:
-        raise ValueError("cutoff must be timezone-aware")
-    return cutoff
 
 
 def _current_dates(
@@ -256,9 +247,6 @@ def _color_morning_events(
     events: list[Event] = []
     for assignment in color_assignments(words, fills, grid, column_weeks):
         resolved = current_teaching[assignment.column]
-        current = _current_dates(resolved.dates, config.block_hours, cutoff)
-        if not current:
-            continue
         events.extend(
             _block_events(
                 grid,
@@ -268,7 +256,7 @@ def _color_morning_events(
                 assignment.subject,
                 None,
                 assignment.week,
-                current,
+                _current_dates(resolved.dates, config.block_hours, cutoff),
                 config.block_hours,
             )
         )
@@ -309,10 +297,9 @@ def _afternoon_events(
             if cell is None or not str(cell).strip():
                 continue
             weekday = grid.weekdays[day_index]
-            current = _current_session_dates(
+            if not _has_current_session(
                 grid, calendar, config, iso_days[day_index], cutoff
-            )
-            if not current:
+            ):
                 continue
             for token in str(cell).strip().split():
                 subject = _resolve_or_raise(
@@ -335,25 +322,23 @@ def _afternoon_events(
     return events
 
 
-def _current_session_dates(
+def _has_current_session(
     grid: AfternoonGrid,
     calendar: TeachingCalendar,
     config: _MatrixConfig,
     iso_day: int,
     cutoff: datetime,
-) -> list[date]:
-    """Future session dates across the caption week range for one weekday."""
-    dates: list[date] = []
+) -> bool:
+    """Whether any session date for one weekday survives the cutoff."""
     for week in range(grid.start_week, grid.end_week + 1):
         matching = _dates_for_weekday(
             week_dates(calendar, config.system, week), iso_day
         )
-        dates.extend(
-            day
-            for day in matching
-            if not is_past_block(day, config.afternoon_hours, cutoff)
-        )
-    return dates
+        if any(
+            not is_past_block(day, config.afternoon_hours, cutoff) for day in matching
+        ):
+            return True
+    return False
 
 
 def _session_events(
@@ -512,10 +497,12 @@ def _lecture_events(
                 grid.table,
             )
             continue
-        current_matching = _dates_for_weekday(
-            _current_dates(resolved.dates, config.lecture_hours, cutoff), iso_day
-        )
-        if not current_matching:
+        current = [
+            day
+            for day in original_matching
+            if not is_past_block(day, config.lecture_hours, cutoff)
+        ]
+        if not current:
             continue
         if not config.lecture_fanout_all_groups:
             raise ValueError(
@@ -527,7 +514,7 @@ def _lecture_events(
                 token, grid.page, grid.table, row_number, column, config
             )
             for group in groups:
-                for day in current_matching:
+                for day in current:
                     events.append(
                         _event_on_day(
                             source,

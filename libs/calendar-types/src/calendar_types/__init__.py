@@ -18,6 +18,15 @@ def warsaw_now() -> datetime:
     return datetime.now(WARSAW_TZ)
 
 
+def resolve_cutoff(cutoff: datetime | None = None) -> datetime:
+    """One sampled run instant; tests pin it with a tz-aware value."""
+    if cutoff is None:
+        return warsaw_now()
+    if cutoff.tzinfo is None or cutoff.utcoffset() is None:
+        raise ValueError("cutoff must be timezone-aware")
+    return cutoff
+
+
 TeachingSystem = Literal["five_day", "four_day"]
 TeachingCalendar = Mapping[tuple[TeachingSystem, int], Sequence[date]]
 
@@ -86,9 +95,9 @@ class Event:
         )
         return hashlib.sha256(key.encode("utf-8")).hexdigest()
 
-    def is_current(self, now: datetime) -> bool:
+    def is_current(self, cutoff: datetime) -> bool:
         """Whether the event has not ended yet; ongoing events count as current."""
-        return self.end > now
+        return self.end > cutoff
 
     def __lt__(self, other: object) -> bool:
         if not isinstance(other, Event):

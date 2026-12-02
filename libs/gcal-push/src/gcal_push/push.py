@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time
 from typing import Any
 
-from calendar_types import WARSAW_TZ, Event, warsaw_now
+from calendar_types import WARSAW_TZ, Event, resolve_cutoff
 
 from .auth import get_service
 
@@ -70,19 +70,13 @@ def push(
     history is never inserted or patched. Orphan pruning is a separate
     `prune` call so partial runs never delete another source's live events.
     """
-    current = _resolve_cutoff(cutoff)
-    selected = [
-        event
-        for event in events
-        if matches_group(event.group, group) and event.is_current(current)
-    ]
+    current = resolve_cutoff(cutoff)
+    selected = _select_current(events, group, current)
     if dry_run:
         for event in selected:
             logger.info("would upsert %s (%s)", event.title, event.start.isoformat())
         return PushSummary(inserted=0, updated=0, unchanged=0)
-    if service is None:
-        service = get_service()
-    resolved = calendar_id if calendar_id is not None else ensure_calendar(service)
+    service, resolved = _resolve_calendar(service, calendar_id)
     inserted = updated = unchanged = 0
     for event in selected:
         action = _upsert(service, resolved, event, group, year)
@@ -111,16 +105,27 @@ def prune(
     covering source parsed, so a transient source failure never deletes live
     events. Returns the deleted count.
     """
-    current = _resolve_cutoff(cutoff)
-    selected = [
+    current = resolve_cutoff(cutoff)
+    selected = _select_current(events, group, current)
+    service, resolved = _resolve_calendar(service, calendar_id)
+    return _delete_stale(service, resolved, group, year, selected, current)
+
+
+def _select_current(events: list[Event], group: str, cutoff: datetime) -> list[Event]:
+    """Wanted-group events that have not ended yet."""
+    return [
         event
         for event in events
-        if matches_group(event.group, group) and event.is_current(current)
+        if matches_group(event.group, group) and event.is_current(cutoff)
     ]
+
+
+def _resolve_calendar(service: Any | None, calendar_id: str | None) -> tuple[Any, str]:
+    """Live service plus resolved calendar id, acquiring both lazily."""
     if service is None:
         service = get_service()
     resolved = calendar_id if calendar_id is not None else ensure_calendar(service)
-    return _delete_stale(service, resolved, group, year, selected, current)
+    return service, resolved
 
 
 def ensure_calendar(service: Any, name: str = DEFAULT_CALENDAR_NAME) -> str:
@@ -146,15 +151,6 @@ def ensure_calendar(service: Any, name: str = DEFAULT_CALENDAR_NAME) -> str:
         .execute()
     )
     return created["id"]
-
-
-def _resolve_cutoff(cutoff: datetime | None) -> datetime:
-    """Real Warsaw clock by default; tests pin it with a tz-aware value."""
-    if cutoff is None:
-        return warsaw_now()
-    if cutoff.tzinfo is None or cutoff.utcoffset() is None:
-        raise ValueError("cutoff must be timezone-aware")
-    return cutoff
 
 
 def _upsert(

@@ -87,7 +87,7 @@ def test_none_cutoff_uses_warsaw_clock(monkeypatch):
         "neurology-rozpis",
         lambda data, src, *, cutoff=None: [past, future],
     )
-    monkeypatch.setattr(schedule_parse, "warsaw_now", lambda: CUTOFF)
+    monkeypatch.setattr("calendar_types.warsaw_now", lambda: CUTOFF)
     assert [event.title for event in parse_source(source, b"data")] == ["Future"]
 
 

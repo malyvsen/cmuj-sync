@@ -16,7 +16,7 @@ from calendar_types import (
     SourceRef,
     TeachingCalendar,
     TeachingSystem,
-    warsaw_now,
+    resolve_cutoff,
 )
 from cmuj_sources import Source
 from teaching_calendar import load_default_calendar, week_dates
@@ -120,10 +120,7 @@ def parse_interna(
     whole-dean seminar cells always emit. When omitted,
     every Podgrupa's cells emit.
     """
-    if cutoff is None:
-        cutoff = warsaw_now()
-    if cutoff.tzinfo is None or cutoff.utcoffset() is None:
-        raise ValueError("cutoff must be timezone-aware")
+    cutoff = resolve_cutoff(cutoff)
     config = _resolve_config(source)
     calendar = load_default_calendar(source.academic_year)
     doc = pymupdf.open(stream=data)
@@ -156,7 +153,7 @@ def parse_interna(
                     offset,
                     locations,
                     subgroup,
-                    cutoff,
+                    cutoff=cutoff,
                 )
                 events.extend(result.events)
                 file_groups |= result.dean_groups
@@ -283,10 +280,10 @@ def _table_events(
     offset: int,
     locations: dict[str, str],
     subgroup: str | None = None,
-    cutoff: datetime | None = None,
+    *,
+    cutoff: datetime,
 ) -> _TableResult:
     """Events plus file-level groups observed in one week table."""
-    assert cutoff is not None
     header = _week_header_row(rows, page, table, source)
     halves = _teaching_halves(rows[header], header, page, table, source, offset)
     subject = source.subject or DEFAULT_SUBJECT
@@ -538,9 +535,11 @@ def _half_events(
 ) -> list[Event]:
     """Dated events for one non-empty half-week cell."""
     half_dates = week_dates(calendar, config.system, half.week)
-    raw = half_dates[:2] if half.label == HALF_LABELS[0] else half_dates[2:]
-    dates = [day for day in raw if not is_past_block(day, config.block_hours, cutoff)]
-    if not dates:
+    candidates = half_dates[:2] if half.label == HALF_LABELS[0] else half_dates[2:]
+    current = [
+        day for day in candidates if not is_past_block(day, config.block_hours, cutoff)
+    ]
+    if not current:
         return []
     unit = _resolve_unit(code, page, table, row_number, half.column, source, config)
     start_hour, start_minute, end_hour, end_minute = config.block_hours
@@ -572,7 +571,7 @@ def _half_events(
                 f"{source.key}"
             ),
         )
-        for day in dates
+        for day in current
     ]
 
 
