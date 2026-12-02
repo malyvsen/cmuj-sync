@@ -51,28 +51,6 @@ This applies both to dedicated documentation files and to comments in code.
 6. Documentation should always read as if it's been written this way from scratch. When updating documentation after a change, do not overly focus on the change itself, but rather on the new state of the codebase overall.
 7. Prefer enforcing rules strictly over documenting them.
 
-# LLM I/O guidelines
-
-## Isolate LLM-facing types from the rest of the codebase
-
-*Why? Because you'll be optimizing their structure and you don't want to change code when you do.*
-
-Keep types used for LLM I/O separate from the types you use in code, and convert between them as close to the LLM call as possible.
-
-## Optimize LLM-facing types freely
-
-When naming and defining the structure of LLM-facing types, think only about the LLM's understanding of it - do not apply any coding conventions.
-
-## Constrain LLM generation when possible
-
-Instead of asking the LLM politely to generate dates in YYYY-MM-DD format, use a type which enforces it ("day", "month", "year" fields).
-
-## Make prompts situational
-
-*Why? Stops the LLM from getting distracted.*
-
-Prompts should only include information that the LLM needs to know *right now*. If the need for information is conditional, add it under that condition only.
-
 # Logging
 
 Use the standard `logging` module for diagnostics rather than `print`.
