@@ -1,4 +1,5 @@
 import logging
+import re
 from datetime import datetime
 
 import pymupdf
@@ -234,13 +235,7 @@ def test_subgroup_filter_keeps_seminars_drops_other_podgrupy(source, interna_byt
     assert seminar.group == "1"
 
 
-def test_unknown_subgroup_raises_listing_podgrupy(source, interna_bytes):
-    with pytest.raises(ValueError, match="1.9.9") as exc_info:
-        parse_interna(interna_bytes, source, subgroup="1.9.9")
-    assert "1.1.1" in str(exc_info.value)
-
-
-def test_prefix_filter_keeps_union_and_seminars(source, interna_bytes, caplog):
+def test_union_subgroup_keeps_union_and_seminars(source, interna_bytes, caplog):
     with caplog.at_level(logging.WARNING, logger="schedule_parse.interna"):
         events = parse_interna(interna_bytes, source, subgroup="1.1")
     halves = [event for event in events if "seminarium" not in event.title]
@@ -256,10 +251,11 @@ def test_prefix_filter_keeps_union_and_seminars(source, interna_bytes, caplog):
     assert any("1.1.2 collapsed" in event.description for event in halves)
     (seminar,) = [event for event in events if "seminarium" in event.title]
     assert seminar.group == "1"
-    assert any("triple-book" in record.message for record in caplog.records)
+    assert any("multiple times" in record.message for record in caplog.records)
 
 
-def test_unknown_prefix_raises_listing_podgrupy(source, interna_bytes):
-    with pytest.raises(ValueError, match="1.9") as exc_info:
-        parse_interna(interna_bytes, source, subgroup="1.9")
+@pytest.mark.parametrize("subgroup", ["1.9.9", "1.9"])
+def test_unknown_subgroup_raises_listing_podgrupy(source, interna_bytes, subgroup):
+    with pytest.raises(ValueError, match=re.escape(subgroup)) as exc_info:
+        parse_interna(interna_bytes, source, subgroup=subgroup)
     assert "1.1.1" in str(exc_info.value)

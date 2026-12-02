@@ -14,7 +14,7 @@ STUDENT_FILENAME = "student.yaml"
 
 @dataclass(frozen=True)
 class StudentConfig:
-    """Who is syncing: study year, group, and optional Interna Podgrupa."""
+    """Who is syncing: study year, group, and optional Interna subgroup."""
 
     year: str
     group: str
@@ -52,6 +52,7 @@ def load_student_config(path: Path | None = None) -> StudentConfig:
     raw_subgroup = data.get("interna_subgroup")
     if raw_subgroup is None:
         return StudentConfig(year=year, group=group, interna_subgroup=None)
+    # Unquoted `2.3` parses as float; type() (not isinstance) skips YAML bools.
     if type(raw_subgroup) in (int, float):
         raise ValueError(
             f"invalid {resolved}: 'interna_subgroup' is numeric "

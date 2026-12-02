@@ -10,7 +10,7 @@ from calendar_types import Event, warsaw_now
 from cmuj_sources import FetchError, Source, fetch_url, list_sources
 from gcal_push import matches_group, push
 from schedule_parse import PARSERS, parse_interna
-from schedule_parse.interna import USER_SUBGROUP_PATTERN
+from schedule_parse.interna import SUBGROUP_PATTERN
 
 from .student_config import load_student_config
 
@@ -114,14 +114,14 @@ def _resolve_sources(year: str) -> list[Source]:
 def _require_interna_subgroup(
     covering: list[Source], group: str, interna_subgroup: str | None
 ) -> str | None:
-    """One tracked Podgrupa for covering Interna sources, failing fast without it.
+    """One tracked subgroup for covering Interna sources, failing fast without it.
 
     Interna files schedule whole dean groups per half-week cell while the
     student only attends one Podgrupa, so a covering interna source needs
     ``interna_subgroup: "N.N"`` (whole ćwiczeniowa group union, e.g. "2.2")
     or ``"N.N.N"`` (one Podgrupa, e.g. "2.2.2") in `.state/student.yaml`.
     Quote the value so YAML keeps it a string. The dean prefix must
-    cover the requested group (``2.2.2`` serves ``2C`` and ``2``), and validation
+    cover the requested group (``2.2`` serves ``2C`` and ``2``), and validation
     happens before any fetch.
     """
     interna = [source for source in covering if source.kind == "interna"]
@@ -135,7 +135,7 @@ def _require_interna_subgroup(
             "or '\"N.N.N\"' (one Podgrupa) in .state/student.yaml "
             '(e.g. "2.2" or "2.2.2"; quote the value)'
         )
-    if not USER_SUBGROUP_PATTERN.match(interna_subgroup):
+    if not SUBGROUP_PATTERN.match(interna_subgroup):
         raise ValueError(
             f"invalid 'interna_subgroup' {interna_subgroup!r} in .state/student.yaml: "
             'expected "N.N" (whole ćwiczeniowa group union, e.g. "2.2") '

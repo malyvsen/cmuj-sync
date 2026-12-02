@@ -46,8 +46,8 @@ SEMESTER_OFFSETS = (("SEMESTR ZIMOWY", 0), ("SEMESTR LETNI", 18))
 
 HALF_LABELS = ("dni 1-2", "dni 3-4")
 
-SUBGROUP_PATTERN = re.compile(r"^\d+\.\d+\.\d+$")
-USER_SUBGROUP_PATTERN = re.compile(r"^\d+\.\d+(\.\d+)?$")
+PODGRUPA_PATTERN = re.compile(r"^\d+\.\d+\.\d+$")
+SUBGROUP_PATTERN = re.compile(r"^\d+\.\d+(\.\d+)?$")
 DEAN_PATTERN = re.compile(r"^\d+$")
 SEMINAR_DAY_PATTERN = re.compile(r"^(\d+)\.$")
 COUNT_TAIL_PATTERN = re.compile(r"\s*\d+\s+przydział.*$")
@@ -100,7 +100,7 @@ def parse_interna(
     non-empty half-week cell emits its unit for the collapsed dean group.
     When `subgroup` names one Podgrupa (e.g. ``2.2.2``), only that row's
     half-week cells emit; when it names a ćwiczeniowa group (e.g. ``2.2``),
-    the union of its Podgrupy emits with a triple-booking warning;
+    the union of its Podgrupy emits with an overlap warning;
     whole-dean seminar cells always emit. When omitted,
     every Podgrupa's cells emit.
     """
@@ -142,7 +142,7 @@ def parse_interna(
                 file_subgroups |= result.subgroups
         check_file_groups(source, file_groups, "file dean groups")
         if subgroup is not None:
-            if not USER_SUBGROUP_PATTERN.match(subgroup):
+            if not SUBGROUP_PATTERN.match(subgroup):
                 raise ValueError(
                     f"source {source.key!r} has invalid subgroup {subgroup!r}: "
                     "expected N.N or N.N.N (e.g. '2.3' or '2.3.1')"
@@ -160,7 +160,7 @@ def parse_interna(
             if len(matched) > 1:
                 logger.warning(
                     "subgroup %r expands to %d podgrupy %s: "
-                    "overlapping blocks will triple-book",
+                    "overlapping blocks will appear multiple times",
                     subgroup,
                     len(matched),
                     sorted(matched),
@@ -274,7 +274,7 @@ def _table_events(
     for row_number in range(header + 1, len(rows)):
         cells = rows[row_number]
         row_subgroup = cells[2].strip() if len(cells) > 2 and cells[2] else ""
-        if not SUBGROUP_PATTERN.match(row_subgroup):
+        if not PODGRUPA_PATTERN.match(row_subgroup):
             if any(
                 (cell or "").strip() in config.subjects
                 for cell in cells[3 : 3 + len(halves)]
