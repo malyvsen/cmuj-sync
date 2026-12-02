@@ -417,13 +417,13 @@ def test_afternoon_sessions_expand_by_weekday(source):
     assert by_day[(15, 10)].subject == "Zdrowie publiczne"
 
 
-def test_afternoon_holiday_weekday_warn_skips(source, caplog):
+def test_afternoon_holiday_weekday_debug_skips(source, caplog):
     data = afternoon_matrix_pdf(
         ["Gr.", "Wt", "Sr", "Czw", "Pt"],
         [["8", "", "EBM", "", ""]],
         "tydzien 5-6",
     )
-    with caplog.at_level("WARNING"):
+    with caplog.at_level("DEBUG"):
         events = parse_year_matrix(data, source, cutoff=CUTOFF)
     assert [event.start for event in events] == [
         datetime(2026, 11, 4, 14, 30, tzinfo=WARSAW_TZ)
@@ -492,7 +492,7 @@ def test_monday_lectures_fan_out_to_all_groups(source):
     assert first.source_ref.row == 2
 
 
-def test_monday_less_week_warn_skips(source, caplog):
+def test_monday_less_week_debug_skips(source, caplog):
     data = matrix_pdf(
         [
             ["Grupa \\ Tydzień", "15", "1"],
@@ -501,7 +501,7 @@ def test_monday_less_week_warn_skips(source, caplog):
             ["Pn", "EBM", "2xPM"],
         ]
     )
-    with caplog.at_level("WARNING"):
+    with caplog.at_level("DEBUG"):
         events = parse_year_matrix(data, source, cutoff=CUTOFF)
     lectures = [event for event in events if event.start.hour == 14]
     assert len(lectures) == 1

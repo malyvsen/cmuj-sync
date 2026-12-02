@@ -131,9 +131,10 @@ def parse_year_matrix(
     _validate_groups(grids, afternoon, source)
     graphics: dict[int, tuple[list[Word], list[Fill]]] = {}
     events: list[Event] = []
+    warned: set[tuple[str, int, int, str, int]] = set()
     for grid in grids:
         teaching = _teaching_columns(grid, calendar, config, source)
-        morning = _grid_text_events(grid, source, teaching, config, cutoff)
+        morning = _grid_text_events(grid, source, teaching, config, cutoff, warned)
         morning += _color_morning_events(
             grid, source, teaching, graphics, data, config, cutoff
         )
@@ -145,7 +146,7 @@ def parse_year_matrix(
             )
         events.extend(morning)
     for grid in afternoon:
-        events.extend(_afternoon_events(grid, source, calendar, config, cutoff))
+        events.extend(_afternoon_events(grid, source, calendar, config, cutoff, warned))
     return sorted(events)
 
 
@@ -289,6 +290,7 @@ def _afternoon_events(
     calendar: TeachingCalendar,
     config: _MatrixConfig,
     cutoff: datetime,
+    warned: set[tuple[str, int, int, str, int]],
 ) -> list[Event]:
     """Afternoon sessions expanded from a caption week range to single dates."""
     iso_days = [_weekday_iso(label, grid) for label in grid.weekdays]
@@ -326,6 +328,7 @@ def _afternoon_events(
                         iso_days[day_index],
                         config,
                         cutoff,
+                        warned,
                     )
                 )
     return events
@@ -361,6 +364,7 @@ def _session_events(
     iso_day: int,
     config: _MatrixConfig,
     cutoff: datetime,
+    warned: set[tuple[str, int, int, str, int]],
 ) -> list[Event]:
     """One afternoon event per matching date across the caption week range."""
     events: list[Event] = []
@@ -370,13 +374,18 @@ def _session_events(
             week_dates(calendar, config.system, week), iso_day
         )
         if not matching:
-            logger.warning(
-                "skipping %s with no date in teaching week %s (page %s table %s)",
-                weekday,
-                week,
-                grid.page,
-                grid.table,
-            )
+            key = (source.key, grid.page, grid.table, weekday, week)
+            if key not in warned:
+                warned.add(key)
+                logger.debug(
+                    "skipping %s with no date in teaching week %s "
+                    "(source %s page %s table %s)",
+                    weekday,
+                    week,
+                    source.key,
+                    grid.page,
+                    grid.table,
+                )
             continue
         for day in matching:
             if is_past_block(day, config.afternoon_hours, cutoff):
@@ -427,6 +436,7 @@ def _grid_text_events(
     teaching: dict[int, _TeachingColumn],
     config: _MatrixConfig,
     cutoff: datetime,
+    warned: set[tuple[str, int, int, str, int]],
 ) -> list[Event]:
     """Text-cell events in one matrix grid: morning blocks plus e-learning rows."""
     events: list[Event] = []
@@ -458,6 +468,7 @@ def _grid_text_events(
                     groups,
                     config,
                     cutoff,
+                    warned,
                 )
             )
             continue
@@ -479,6 +490,7 @@ def _lecture_events(
     groups: list[str],
     config: _MatrixConfig,
     cutoff: datetime,
+    warned: set[tuple[str, int, int, str, int]],
 ) -> list[Event]:
     """Year-wide e-learning lectures fanned out to one event per file group.
 
@@ -497,14 +509,18 @@ def _lecture_events(
             continue
         original_matching = _dates_for_weekday(resolved.dates, iso_day)
         if not original_matching:
-            logger.warning(
-                "skipping %s lecture with no date in teaching week %s "
-                "(page %s table %s)",
-                weekday,
-                resolved.week,
-                grid.page,
-                grid.table,
-            )
+            key = (source.key, grid.page, grid.table, weekday, resolved.week)
+            if key not in warned:
+                warned.add(key)
+                logger.debug(
+                    "skipping %s lecture with no date in teaching week %s "
+                    "(source %s page %s table %s)",
+                    weekday,
+                    resolved.week,
+                    source.key,
+                    grid.page,
+                    grid.table,
+                )
             continue
         current = [
             day
