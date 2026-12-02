@@ -1,8 +1,11 @@
 """How files become events: one parsing interface, one module per format."""
 
+from __future__ import annotations
+
+from datetime import datetime
 from typing import Protocol
 
-from calendar_types import Event
+from calendar_types import Event, warsaw_now
 from cmuj_sources import Source, SourceKind
 
 from .chirurgia import parse_chirurgia
@@ -30,5 +33,31 @@ __all__ = [
     "parse_chirurgia",
     "parse_interna",
     "parse_neurology_rozpis",
+    "parse_source",
     "parse_year_matrix",
 ]
+
+
+def parse_source(
+    source: Source,
+    data: bytes,
+    *,
+    subgroup: str | None = None,
+    cutoff: datetime | None = None,
+) -> list[Event]:
+    """Parse one source file, returning only events ending after `cutoff`.
+
+    The single choke point for every format: kind dispatch over `PARSERS`,
+    Interna subgroup forwarding, and a current-only post-filter so the time
+    guarantee holds even if one parser misses a past path. `None` means the
+    real Warsaw clock.
+    """
+    if cutoff is None:
+        cutoff = warsaw_now()
+    if cutoff.tzinfo is None or cutoff.utcoffset() is None:
+        raise ValueError("cutoff must be timezone-aware")
+    if source.kind == "interna":
+        events = parse_interna(data, source, subgroup=subgroup)
+    else:
+        events = PARSERS[source.kind](data, source)
+    return [event for event in events if event.is_current(cutoff)]

@@ -8,6 +8,7 @@ import openpyxl
 import pytest
 from calendar_types import WARSAW_TZ, Event, SourceRef
 from cmuj_sources import Source
+from gcal_push import PushSummary
 
 from cmuj_sync import cli as cli_module
 from cmuj_sync.cli import main
@@ -268,19 +269,13 @@ def test_run_skips_non_covering_sources(monkeypatch, capsys):
         subject="Neurologia",
     )
 
-    def fake_matrix(data, source):
+    def fake_parse_source(source, data, *, subgroup=None, cutoff=None):
         assert source.key == "matrix-iv"
         assert data == b"matrix"
+        assert cutoff == FIXED_NOW
         return [event]
 
-    def fake_rozpis(data, source):
-        raise AssertionError("non-covering source must not be fetched")
-
-    monkeypatch.setattr(
-        cli_module,
-        "PARSERS",
-        {"rotation-matrix": fake_matrix, "neurology-rozpis": fake_rozpis},
-    )
+    monkeypatch.setattr(cli_module, "parse_source", fake_parse_source)
     stub_student(monkeypatch, "IV", "2C")
     assert main(["run", "--dry-run"]) == 0
     assert fetched == [matrix.url]
@@ -357,7 +352,7 @@ def test_run_suppresses_overlapped_matrix_placeholders(monkeypatch, capsys):
     monkeypatch.setattr(cli_module, "list_sources", lambda: [matrix, neuro])
     monkeypatch.setattr(cli_module, "fetch_url", lambda url: b"data")
 
-    def matrix_events(data, source):
+    def matrix_events(source, data, *, subgroup=None, cutoff=None):
         assert source.key == "matrix-iv"
         return [
             Event(
@@ -389,7 +384,7 @@ def test_run_suppresses_overlapped_matrix_placeholders(monkeypatch, capsys):
             ),
         ]
 
-    def neuro_events(data, source):
+    def neuro_events(source, data, *, subgroup=None, cutoff=None):
         assert source.key == "neuro-wl-8-11"
         return [
             Event(
@@ -403,11 +398,12 @@ def test_run_suppresses_overlapped_matrix_placeholders(monkeypatch, capsys):
             ),
         ]
 
-    monkeypatch.setattr(
-        cli_module,
-        "PARSERS",
-        {"rotation-matrix": matrix_events, "neurology-rozpis": neuro_events},
-    )
+    def fake_parse_source(source, data, *, subgroup=None, cutoff=None):
+        if source.key == "matrix-iv":
+            return matrix_events(source, data, subgroup=subgroup, cutoff=cutoff)
+        return neuro_events(source, data, subgroup=subgroup, cutoff=cutoff)
+
+    monkeypatch.setattr(cli_module, "parse_source", fake_parse_source)
     stub_student(monkeypatch, "IV", "8A")
     assert main(["run", "--dry-run"]) == 0
     assert "would upsert 3 events for group 8A" in capsys.readouterr().out
@@ -448,7 +444,7 @@ def test_run_interna_with_subgroup_forwards_to_parser(
     monkeypatch.setattr(cli_module, "list_sources", lambda: [source])
     monkeypatch.setattr(cli_module, "fetch_url", lambda url: b"data")
 
-    def fake_interna(data, parsed_source, subgroup=None):
+    def fake_parse_source(parsed_source, data, *, subgroup=None, cutoff=None):
         assert parsed_source.key == "interna-iv"
         assert subgroup == requested
         return [
@@ -465,7 +461,7 @@ def test_run_interna_with_subgroup_forwards_to_parser(
             for index in range(event_count)
         ]
 
-    monkeypatch.setattr(cli_module, "parse_interna", fake_interna)
+    monkeypatch.setattr(cli_module, "parse_source", fake_parse_source)
     stub_student(monkeypatch, "IV", "8A", requested)
     assert main(["run", "--dry-run"]) == 0
     assert f"would upsert {event_count} events for group 8A" in capsys.readouterr().out
@@ -502,7 +498,7 @@ def test_run_dry_run_counts_only_future(monkeypatch, capsys):
     monkeypatch.setattr(cli_module, "list_sources", lambda: [source])
     monkeypatch.setattr(cli_module, "fetch_url", lambda url: b"data")
 
-    def matrix_events(data, parsed_source):
+    def matrix_events(parsed_source, data, *, subgroup=None, cutoff=None):
         assert parsed_source.key == "matrix-iv"
         return [
             Event(
@@ -525,10 +521,48 @@ def test_run_dry_run_counts_only_future(monkeypatch, capsys):
             ),
         ]
 
-    monkeypatch.setattr(cli_module, "PARSERS", {"rotation-matrix": matrix_events})
+    monkeypatch.setattr(cli_module, "parse_source", matrix_events)
     monkeypatch.setattr(
         cli_module, "warsaw_now", lambda: datetime(2026, 10, 3, 12, 0, tzinfo=WARSAW_TZ)
     )
     stub_student(monkeypatch, "IV", "8A")
     assert main(["run", "--dry-run"]) == 0
     assert "would upsert 1 events for group 8A" in capsys.readouterr().out
+
+
+def test_run_threads_single_cutoff(monkeypatch, capsys):
+    source = Source(
+        key="matrix-iv",
+        url="https://example.invalid/matrix.pdf",
+        kind="rotation-matrix",
+        academic_year="2026/2027",
+        year="IV",
+        groups=(),
+        current=True,
+    )
+    monkeypatch.setattr(cli_module, "list_sources", lambda: [source])
+    monkeypatch.setattr(cli_module, "fetch_url", lambda url: b"data")
+    calls: list[datetime] = []
+
+    def counting_now():
+        calls.append(FIXED_NOW)
+        return FIXED_NOW
+
+    monkeypatch.setattr(cli_module, "warsaw_now", counting_now)
+    captured: dict[str, datetime | None] = {}
+
+    def fake_parse(parsed_source, data, *, subgroup=None, cutoff=None):
+        captured["parse"] = cutoff
+        return []
+
+    def fake_push(events, **kwargs):
+        captured["push"] = kwargs["now"]
+        return PushSummary(inserted=0, updated=0, unchanged=0)
+
+    monkeypatch.setattr(cli_module, "parse_source", fake_parse)
+    monkeypatch.setattr(cli_module, "push", fake_push)
+    stub_student(monkeypatch, "IV", "8A")
+    assert main(["run", "--dry-run"]) == 0
+    assert len(calls) == 1
+    assert captured["parse"] == FIXED_NOW
+    assert captured["push"] == FIXED_NOW

@@ -9,7 +9,7 @@ import sys
 from calendar_types import Event, warsaw_now
 from cmuj_sources import FetchError, Source, fetch_url, list_sources
 from gcal_push import matches_group, push
-from schedule_parse import PARSERS, parse_interna
+from schedule_parse import PARSERS, parse_source
 from schedule_parse.interna import SUBGROUP_PATTERN
 
 from .student_config import load_student_config
@@ -46,6 +46,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def run(args: argparse.Namespace) -> int:
+    cutoff = warsaw_now()
     config = load_student_config()
     sources = _resolve_sources(config.year)
     covering: list[Source] = []
@@ -71,23 +72,28 @@ def run(args: argparse.Namespace) -> int:
     )
     for source in covering:
         data = fetch_url(source.url)
-        events.extend(_parse_source(source, data, interna_subgroup))
-    selected = [event for event in events if matches_group(event.group, config.group)]
+        events.extend(
+            parse_source(source, data, subgroup=interna_subgroup, cutoff=cutoff)
+        )
+    selected = [
+        event
+        for event in events
+        if matches_group(event.group, config.group) and event.is_current(cutoff)
+    ]
     matrix_urls = {
         source.url for source in covering if source.kind == "rotation-matrix"
     }
     selected = _drop_overlapped_matrix_placeholders(selected, matrix_urls)
-    now = warsaw_now()
     summary = push(
         selected,
         calendar_id=args.calendar_id,
         group=config.group,
         dry_run=args.dry_run,
         year=config.year,
-        now=now,
+        now=cutoff,
     )
     if args.dry_run:
-        current = sum(1 for event in selected if event.is_current(now))
+        current = sum(1 for event in selected if event.is_current(cutoff))
         print(f"would upsert {current} events for group {config.group}")
     else:
         print(
@@ -149,19 +155,6 @@ def _require_interna_subgroup(
             f"dean {dean!r} matches no requested group"
         )
     return interna_subgroup
-
-
-def _parse_source(
-    source: Source, data: bytes, interna_subgroup: str | None
-) -> list[Event]:
-    """Events for one source; only Interna narrows by tracked Podgrupa."""
-    if source.kind == "interna":
-        assert interna_subgroup is not None, (
-            f"interna source {source.key!r} parsed without "
-            "'interna_subgroup' in .state/student.yaml"
-        )
-        return parse_interna(data, source, subgroup=interna_subgroup)
-    return PARSERS[source.kind](data, source)
 
 
 def _covers_group(source: Source, group: str) -> bool:
