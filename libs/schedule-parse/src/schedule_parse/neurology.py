@@ -14,6 +14,7 @@ from cmuj_sources import Source
 from openpyxl.cell.cell import Cell
 from openpyxl.worksheet.worksheet import Worksheet
 
+from .presentation import neurology_title
 from .shared import academic_start_year, check_file_groups, is_past_block
 
 logger = logging.getLogger(__name__)
@@ -348,7 +349,7 @@ def _row_events(
             return []
     subject = source.subject or DEFAULT_SUBJECT
     topic = _parse_topic(row, header)
-    title = f"{subject} {kind}: {topic}" if topic else f"{subject} {kind}"
+    title = neurology_title(subject, kind, topic)
     row_place = _parse_place(row[header.place_column - 1].value)
     start, end = _slot_datetimes(day, slot)
     events: list[Event] = []

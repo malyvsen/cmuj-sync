@@ -34,6 +34,7 @@ from teaching_calendar import (
 )
 
 from .matrix_colors import GROUP_PATTERN, color_assignments
+from .presentation import block_title, describe
 from .shared import DEFAULT_BLOCK_HOURS, check_file_groups, is_past_block, resolve_hours
 
 logger = logging.getLogger(__name__)
@@ -400,8 +401,11 @@ def _session_events(
                     start_minute,
                     end_hour,
                     end_minute,
-                    f"tydzień {grid.start_week}-{grid.end_week}; "
-                    f"{weekday}; {source.key}",
+                    describe(
+                        f"tydzień {grid.start_week}-{grid.end_week}",
+                        weekday,
+                        source.key,
+                    ),
                 )
             )
     return events
@@ -565,8 +569,11 @@ def _lecture_events(
                             start_minute,
                             end_hour,
                             end_minute,
-                            f"Tydzień dydaktyczny {resolved.week}; "
-                            f"kod {token}; {source.key}",
+                            describe(
+                                f"Tydzień dydaktyczny {resolved.week}",
+                                f"kod {token}",
+                                source.key,
+                            ),
                         )
                     )
     return events
@@ -678,17 +685,20 @@ def _block_events(
     hours: tuple[int, int, int, int],
 ) -> list[Event]:
     """One block event per teaching date; `code` refines the description."""
-    detail = f"kod {code}; " if code else ""
     start_hour, start_minute = SUBJECT_START_OVERRIDES.get(
         subject, (hours[0], hours[1])
     )
     end_hour, end_minute = hours[2], hours[3]
     footnote = (
-        f"; start {start_hour}:{start_minute:02d} per matrix footnote"
+        f"start {start_hour}:{start_minute:02d} per matrix footnote"
         if subject in SUBJECT_START_OVERRIDES
         else ""
     )
-    description = f"Tydzień dydaktyczny {week}; {detail}{source.key}{footnote}"
+    description = describe(
+        f"Tydzień dydaktyczny {week}",
+        f"kod {code}" if code else "",
+        f"{source.key}; {footnote}" if footnote else source.key,
+    )
     return [
         _event_on_day(
             source,
@@ -724,7 +734,7 @@ def _event_on_day(
 ) -> Event:
     """One dated block event; all matrix paths share title and source shape."""
     return Event(
-        title=f"{subject} (blok {group})",
+        title=block_title(subject, group),
         start=datetime(
             day.year, day.month, day.day, start_hour, start_minute, tzinfo=WARSAW_TZ
         ),

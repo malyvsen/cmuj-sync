@@ -21,6 +21,7 @@ from calendar_types import (
 from cmuj_sources import Source
 from teaching_calendar import load_default_calendar, week_dates
 
+from .presentation import block_title, describe
 from .shared import (
     DEFAULT_BLOCK_HOURS,
     check_file_groups,
@@ -502,7 +503,7 @@ def _seminar_events(
     start_hour, start_minute, end_hour, end_minute = config.block_hours
     return [
         Event(
-            title=f"{subject} seminarium (blok {dean})",
+            title=block_title(f"{subject} seminarium", dean),
             start=datetime(
                 day.year,
                 day.month,
@@ -521,9 +522,10 @@ def _seminar_events(
             year=source.year,
             subject=subject,
             location=location,
-            description=(
-                f"Tydzień dydaktyczny {half.week} (dzień {day_number}); "
-                f"{unit_part}; {source.key}"
+            description=describe(
+                f"Tydzień dydaktyczny {half.week} (dzień {day_number})",
+                unit_part,
+                source.key,
             ),
         )
     ]
@@ -556,7 +558,7 @@ def _half_events(
     start_hour, start_minute, end_hour, end_minute = config.block_hours
     return [
         Event(
-            title=f"{subject} {code} (blok {dean})",
+            title=block_title(f"{subject} {code}", dean),
             start=datetime(
                 day.year,
                 day.month,
@@ -575,11 +577,11 @@ def _half_events(
             year=source.year,
             subject=subject,
             location=locations[code],
-            description=(
-                f"Tydzień dydaktyczny {half.week} ({half.label}); "
-                f"{code} {unit}; {subgroup} collapsed to dean {dean} "
-                "(USOS order unknown); "
-                f"{source.key}"
+            description=describe(
+                f"Tydzień dydaktyczny {half.week} ({half.label})",
+                f"{code} {unit}",
+                f"{subgroup} collapsed to dean {dean} (USOS order unknown)",
+                source.key,
             ),
         )
         for day in current

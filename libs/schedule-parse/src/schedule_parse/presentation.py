@@ -1,0 +1,20 @@
+"""One home for user-visible title and description shaping."""
+
+from __future__ import annotations
+
+
+def describe(*parts: str) -> str:
+    """Join non-empty description parts, matching today's separators."""
+    return "; ".join(part for part in parts if part)
+
+
+def block_title(subject: str, dean: str) -> str:
+    """Block placeholder title for one dean group."""
+    return f"{subject} (blok {dean})"
+
+
+def neurology_title(subject: str, kind: str, topic: str | None) -> str:
+    """Department schedule title, with an optional seminar topic."""
+    if topic:
+        return f"{subject} {kind}: {topic}"
+    return f"{subject} {kind}"

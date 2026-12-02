@@ -12,6 +12,7 @@ from calendar_types import WARSAW_TZ, Event, SourceRef, resolve_cutoff
 from cmuj_sources import Source
 from teaching_calendar import ascii_fold
 
+from .presentation import block_title, describe
 from .shared import (
     DEFAULT_BLOCK_HOURS,
     academic_start_year,
@@ -311,14 +312,9 @@ def _dated_event(
 ) -> list[Event]:
     """One event for one dean-group cell on its explicit date."""
     start_hour, start_minute, end_hour, end_minute = config.block_hours
-    parts = [
-        f"Tydzień dydaktyczny {week}" if week else "",
-        block,
-        source.key,
-    ]
     return [
         Event(
-            title=f"{subject} (blok {dean})",
+            title=block_title(subject, dean),
             start=datetime(
                 day.year,
                 day.month,
@@ -337,6 +333,10 @@ def _dated_event(
             year=source.year,
             subject=subject,
             location="",
-            description="; ".join(part for part in parts if part),
+            description=describe(
+                f"Tydzień dydaktyczny {week}" if week else "",
+                block,
+                source.key,
+            ),
         )
     ]
