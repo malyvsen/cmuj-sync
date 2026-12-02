@@ -47,6 +47,7 @@ SEMESTER_OFFSETS = (("SEMESTR ZIMOWY", 0), ("SEMESTR LETNI", 18))
 HALF_LABELS = ("dni 1-2", "dni 3-4")
 
 SUBGROUP_PATTERN = re.compile(r"^\d+\.\d+\.\d+$")
+USER_SUBGROUP_PATTERN = re.compile(r"^\d+\.\d+(\.\d+)?$")
 DEAN_PATTERN = re.compile(r"^\d+$")
 SEMINAR_DAY_PATTERN = re.compile(r"^(\d+)\.$")
 COUNT_TAIL_PATTERN = re.compile(r"\s*\d+\s+przydział.*$")
@@ -98,7 +99,9 @@ def parse_interna(
     information beyond the unit code itself, so they are not parsed: every
     non-empty half-week cell emits its unit for the collapsed dean group.
     When `subgroup` names one Podgrupa (e.g. ``2.2.2``), only that row's
-    half-week cells emit; whole-dean seminar cells always emit. When omitted,
+    half-week cells emit; when it names a ćwiczeniowa group (e.g. ``2.2``),
+    the union of its Podgrupy emits with a triple-booking warning;
+    whole-dean seminar cells always emit. When omitted,
     every Podgrupa's cells emit.
     """
     config = _resolve_config(source)
@@ -138,14 +141,38 @@ def parse_interna(
                 file_groups |= result.dean_groups
                 file_subgroups |= result.subgroups
         check_file_groups(source, file_groups, "file dean groups")
-        if subgroup is not None and subgroup not in file_subgroups:
-            raise ValueError(
-                f"source {source.key!r} has no Podgrupa {subgroup!r}: "
-                f"file podgrupy {sorted(file_subgroups)}"
-            )
+        if subgroup is not None:
+            if not USER_SUBGROUP_PATTERN.match(subgroup):
+                raise ValueError(
+                    f"source {source.key!r} has invalid subgroup {subgroup!r}: "
+                    "expected N.N or N.N.N (e.g. '2.3' or '2.3.1')"
+                )
+            matched = {
+                podgrupa
+                for podgrupa in file_subgroups
+                if _matches_subgroup(podgrupa, subgroup)
+            }
+            if not matched:
+                raise ValueError(
+                    f"source {source.key!r} has no Podgrupa {subgroup!r}: "
+                    f"file podgrupy {sorted(file_subgroups)}"
+                )
+            if len(matched) > 1:
+                logger.warning(
+                    "subgroup %r expands to %d podgrupy %s: "
+                    "overlapping blocks will triple-book",
+                    subgroup,
+                    len(matched),
+                    sorted(matched),
+                )
         return sorted(events)
     finally:
         doc.close()
+
+
+def _matches_subgroup(row_subgroup: str, subgroup: str) -> bool:
+    """Whether one file row belongs to the requested Podgrupa or group union."""
+    return row_subgroup == subgroup or row_subgroup.startswith(subgroup + ".")
 
 
 def _resolve_config(source: Source) -> _InternaConfig:
@@ -306,7 +333,7 @@ def _table_events(
                     )
                 )
                 continue
-            if subgroup is not None and row_subgroup != subgroup:
+            if subgroup is not None and not _matches_subgroup(row_subgroup, subgroup):
                 continue
             events.extend(
                 _half_events(
