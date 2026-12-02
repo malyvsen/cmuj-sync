@@ -78,3 +78,16 @@ def test_valid_full_mapping(tmp_path):
     assert load_student_config(path) == StudentConfig(
         year="IV", group="8A", interna_subgroup="8.1.1"
     )
+
+
+@pytest.mark.parametrize("numeric", [2.3, 8])
+def test_numeric_subgroup_rejected_with_quote_hint(tmp_path, numeric):
+    path = write_config(
+        tmp_path / "student.yaml",
+        {"year": "IV", "group": "8A", "interna_subgroup": numeric},
+    )
+    with pytest.raises(ValueError, match=re.escape(str(path))) as exc_info:
+        load_student_config(path)
+    message = str(exc_info.value)
+    assert "quote" in message
+    assert repr(numeric) in message

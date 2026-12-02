@@ -52,6 +52,12 @@ def load_student_config(path: Path | None = None) -> StudentConfig:
     raw_subgroup = data.get("interna_subgroup")
     if raw_subgroup is None:
         return StudentConfig(year=year, group=group, interna_subgroup=None)
+    if type(raw_subgroup) in (int, float):
+        raise ValueError(
+            f"invalid {resolved}: 'interna_subgroup' is numeric "
+            f"({raw_subgroup!r}); quote it "
+            f'(e.g. interna_subgroup: "{raw_subgroup}")'
+        )
     if not isinstance(raw_subgroup, str) or not raw_subgroup.strip():
         raise ValueError(
             f"invalid {resolved}: 'interna_subgroup' must be a non-blank string "
