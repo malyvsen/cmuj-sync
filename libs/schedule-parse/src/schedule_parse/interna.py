@@ -177,11 +177,16 @@ def parse_interna(
                 )
             if len(matched) > 1:
                 logger.warning(
-                    "subgroup %r expands to %d podgrupy %s: "
-                    "overlapping blocks will appear multiple times",
+                    "source %s: subgroup %r expands to %d podgrupy %s: "
+                    "same-time units from each Podgrupa all emit "
+                    "(USOS order unknown), so overlapping blocks will appear "
+                    "multiple times; narrow to one Podgrupa (e.g. %r) "
+                    "to remove dupes",
+                    source.key,
                     subgroup,
                     len(matched),
                     sorted(matched),
+                    min(matched),
                 )
         return sorted(events)
     finally:
