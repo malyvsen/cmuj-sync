@@ -132,7 +132,7 @@ def parse_year_matrix(
     graphics: dict[int, tuple[list[Word], list[Fill]]] = {}
     events: list[Event] = []
     for grid in grids:
-        teaching = _teaching_columns(grid, calendar, config)
+        teaching = _teaching_columns(grid, calendar, config, source)
         morning = _grid_text_events(grid, source, teaching, config, cutoff)
         morning += _color_morning_events(
             grid, source, teaching, graphics, data, config, cutoff
@@ -182,7 +182,10 @@ def _is_group_label(value: str | None) -> bool:
 
 
 def _teaching_columns(
-    grid: WeekGrid, calendar: TeachingCalendar, config: _MatrixConfig
+    grid: WeekGrid,
+    calendar: TeachingCalendar,
+    config: _MatrixConfig,
+    source: Source,
 ) -> dict[int, _TeachingColumn]:
     """Map column index to its teaching week and dates, skipping gaps loudly."""
     teaching: dict[int, _TeachingColumn] = {}
@@ -194,12 +197,12 @@ def _teaching_columns(
                 week, week_dates(calendar, config.system, week)
             )
         except UnknownWeekError:
-            _reject_real_subjects(grid, column, week, config)
+            _reject_real_subjects(grid, column, week, config, source)
     return teaching
 
 
 def _reject_real_subjects(
-    grid: WeekGrid, column: int, week: int, config: _MatrixConfig
+    grid: WeekGrid, column: int, week: int, config: _MatrixConfig, source: Source
 ) -> None:
     cells = [
         str(row[column]).strip()
@@ -214,8 +217,14 @@ def _reject_real_subjects(
                     f"real subject {token!r} under non-teaching week {week}"
                 )
     if cells:
-        logger.warning(
-            "skipping non-teaching week %s with session labels %r", week, cells
+        logger.info(
+            "skipping non-teaching week %s with session labels %r "
+            "(source %s page %s table %s)",
+            week,
+            cells,
+            source.key,
+            grid.page,
+            grid.table,
         )
 
 

@@ -221,7 +221,7 @@ def test_real_subject_under_non_teaching_week_raises(source):
         parse_year_matrix(data, source, cutoff=CUTOFF)
 
 
-def test_winter_break_header_shards_warn_skip_without_events(source, caplog):
+def test_winter_break_header_shards_info_skip_without_events(source, caplog):
     header = (
         ["Grupa \\ Tydzień"]
         + [str(week) for week in range(1, 16)]
@@ -229,7 +229,7 @@ def test_winter_break_header_shards_warn_skip_without_events(source, caplog):
         + [str(week) for week in range(20, 23)]
     )
     body = ["8"] + [""] * 15 + ["SESJA", "E", "OW"] + [""] * 3
-    with caplog.at_level("WARNING"):
+    with caplog.at_level("INFO"):
         events = parse_year_matrix(matrix_pdf([header, body]), source, cutoff=CUTOFF)
     assert events == []
     assert "18" in caplog.text
@@ -249,7 +249,7 @@ def test_hand_built_grid_real_subject_under_gap_week_raises(source, monkeypatch)
         parse_year_matrix(b"ignored", source, cutoff=CUTOFF)
 
 
-def test_hand_built_grid_session_shards_warn_skip(source, monkeypatch, caplog):
+def test_hand_built_grid_session_shards_info_skip(source, monkeypatch, caplog):
     grid = WeekGrid(
         page=0,
         table=0,
@@ -259,7 +259,7 @@ def test_hand_built_grid_session_shards_warn_skip(source, monkeypatch, caplog):
     monkeypatch.setattr(matrix_mod, "matrix_week_grids", lambda data: [grid])
     monkeypatch.setattr(matrix_mod, "matrix_afternoon_grids", lambda data: [])
     monkeypatch.setattr(matrix_mod, "page_graphics", lambda data, page: ([], []))
-    with caplog.at_level("WARNING"):
+    with caplog.at_level("INFO"):
         events = parse_year_matrix(b"ignored", source, cutoff=CUTOFF)
     assert events == []
     assert "18" in caplog.text
