@@ -14,12 +14,15 @@ from cmuj_sources import Source
 from openpyxl.cell.cell import Cell
 from openpyxl.worksheet.worksheet import Worksheet
 
-from .presentation import JOIN_NOTE_DESCRIPTION, expand_location, neurology_title
+from .presentation import expand_location, neurology_title
 from .shared import academic_start_year, check_file_groups, is_past_block
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_SUBJECT = "Neurologia"
+
+#: Canonical description for rows whose kind came from a join note.
+JOIN_NOTE_DESCRIPTION = "Ćwiczenia z innymi grupami WL"
 
 # The Polish academic year starts in October: dates from October on belong to
 # the first calendar year of the "YYYY/YYYY" range, earlier months to the second.
@@ -219,6 +222,22 @@ def _build_block_header(
     )
 
 
+def _read_legend(sheet: Worksheet) -> dict[str, str]:
+    """Code to description from `CODE - rest` rows; fail-open."""
+    legend: dict[str, str] = {}
+    for row in sheet.iter_rows():
+        for cell in row:
+            if not isinstance(cell.value, str) or not cell.value.strip():
+                continue
+            match = LEGEND_PATTERN.match(cell.value.strip())
+            if match is None:
+                continue
+            code, rest = match.group(1), match.group(2).strip()
+            if code not in legend and rest:
+                legend[code] = rest
+    return legend
+
+
 def _read_events(
     sheet: Worksheet,
     source: Source,
@@ -265,22 +284,6 @@ def _read_events(
                 _row_events(row, source, header, items, current_day, slot, legend)
             )
     return events
-
-
-def _read_legend(sheet: Worksheet) -> dict[str, str]:
-    """Code to description from footer `CODE - rest` rows; fail-open."""
-    legend: dict[str, str] = {}
-    for row in sheet.iter_rows():
-        for cell in row:
-            if not isinstance(cell.value, str) or not cell.value.strip():
-                continue
-            match = LEGEND_PATTERN.match(cell.value.strip())
-            if match is None:
-                continue
-            code, rest = match.group(1), match.group(2).strip()
-            if code not in legend and rest:
-                legend[code] = rest
-    return legend
 
 
 def _is_empty_row(row: tuple[Cell, ...]) -> bool:

@@ -155,9 +155,6 @@ def test_block_placeholders_cover_every_teaching_date(source, matrix_bytes):
     assert event.source_ref.page == 0
     assert event.source_ref.table == 0
     assert event.description == "Tydzień dydaktyczny 1"
-    assert "kod" not in event.description
-    assert "test-matrix" not in event.description
-    assert "per matrix footnote" not in event.description
     lar_8 = [
         event
         for event in events
@@ -623,7 +620,6 @@ def test_medycyna_rodzinna_starts_at_730(source):
     assert all(event.start.hour == 7 and event.start.minute == 30 for event in rodzinna)
     assert all(event.end.hour == 13 and event.end.minute == 30 for event in rodzinna)
     assert all(event.description == "Tydzień dydaktyczny 1" for event in rodzinna)
-    assert all("per matrix footnote" not in event.description for event in rodzinna)
     neuro = [event for event in events if event.subject == "Neurologia"]
     assert len(neuro) == 5
     assert all(event.start.hour == 8 and event.start.minute == 0 for event in neuro)

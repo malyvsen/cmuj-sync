@@ -142,12 +142,10 @@ def test_subgroups_collapse_to_dean(source, interna_bytes):
         for event in events
         if "KChSN" in event.title and "seminarium" not in event.title
     )
-    assert "1.1.1 collapsed to dean 1" in collapsed.description
-    assert "USOS order unknown" in collapsed.description
-    assert "KChSN" in collapsed.description
-    assert "Tydzień dydaktyczny 1" in collapsed.description
-    assert "test-interna" not in collapsed.description
-    assert "kod " not in collapsed.description
+    assert collapsed.description == (
+        "Tydzień dydaktyczny 1 (dni 3-4); KChSN Klinika Chorób Serca i Naczyń; "
+        "1.1.1 collapsed to dean 1 (USOS order unknown)"
+    )
 
 
 def test_seminar_cells_emit_whole_group_events(source, interna_bytes):
@@ -159,9 +157,9 @@ def test_seminar_cells_emit_whole_group_events(source, interna_bytes):
     assert seminar.title == "Choroby wewnętrzne seminarium KChSN, blok 1"
     assert seminar.start == datetime(2026, 10, 2, 8, 0, tzinfo=WARSAW_TZ)
     assert seminar.location == "KSS JP II, Budynek M8"
-    assert "dzień 1" in seminar.description
-    assert "KChSN" in seminar.description
-    assert "test-interna" not in seminar.description
+    assert seminar.description == (
+        "Tydzień dydaktyczny 1 (dzień 1); KChSN Klinika Chorób Serca i Naczyń"
+    )
 
 
 def test_summer_semester_offsets_weeks(source):

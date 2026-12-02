@@ -20,14 +20,14 @@ def test_describe_all_empty_is_empty():
     assert describe("", "") == ""
 
 
-def test_block_title_uses_comma_form():
+def test_block_title():
     assert block_title("Chirurgia (II Katedra Chirurgii)", "6") == (
         "Chirurgia (II Katedra Chirurgii), blok 6"
     )
     assert block_title("Neurologia", "8") == "Neurologia, blok 8"
 
 
-def test_seminar_title_names_unit():
+def test_seminar_title():
     assert seminar_title("Choroby wewnętrzne", "KKI", "8") == (
         "Choroby wewnętrzne seminarium KKI, blok 8"
     )
@@ -61,22 +61,22 @@ def test_neurology_title_dedupe_is_case_insensitive():
     )
 
 
-def test_teaching_week_description_is_human_only():
+def test_teaching_week_description():
     assert teaching_week_description(9) == "Tydzień dydaktyczny 9"
 
 
-def test_afternoon_description_is_human_only():
+def test_afternoon_description():
     assert afternoon_description(8, 15, "Śr") == "tydzień 8-15; Śr"
 
 
-def test_chirurgia_description_is_human_only():
+def test_chirurgia_description():
     assert chirurgia_description("1", "Blok jesienny I") == (
         "Tydzień dydaktyczny 1; Blok jesienny I"
     )
     assert chirurgia_description("", "Blok wiosenny I") == "Blok wiosenny I"
 
 
-def test_interna_descriptions_keep_human_context():
+def test_interna_descriptions():
     assert interna_seminar_description(1, 1, "KChSN Klinika") == (
         "Tydzień dydaktyczny 1 (dzień 1); KChSN Klinika"
     )
@@ -86,7 +86,7 @@ def test_interna_descriptions_keep_human_context():
     )
 
 
-def test_expand_location_uses_legend():
+def test_expand_location():
     assert expand_location("B3", {"B3": "sala X"}) == "B3 – sala X"
 
 
