@@ -10,7 +10,7 @@ from calendar_types import Event, warsaw_now
 from cmuj_sources import FetchError, Source, fetch_url, list_sources
 from gcal_push import matches_group, push
 from schedule_parse import PARSERS, parse_interna
-from schedule_parse.interna import SUBGROUP_PATTERN
+from schedule_parse.interna import USER_SUBGROUP_PATTERN
 
 from .student_config import load_student_config
 
@@ -118,7 +118,9 @@ def _require_interna_subgroup(
 
     Interna files schedule whole dean groups per half-week cell while the
     student only attends one Podgrupa, so a covering interna source needs
-    ``interna_subgroup: N.N.N`` in `.state/student.yaml`. The dean prefix must
+    ``interna_subgroup: "N.N"`` (whole ćwiczeniowa group union, e.g. "2.2")
+    or ``"N.N.N"`` (one Podgrupa, e.g. "2.2.2") in `.state/student.yaml`.
+    Quote the value so YAML keeps it a string. The dean prefix must
     cover the requested group (``2.2.2`` serves ``2C`` and ``2``), and validation
     happens before any fetch.
     """
@@ -129,13 +131,15 @@ def _require_interna_subgroup(
         keys = ", ".join(source.key for source in interna)
         raise ValueError(
             f"interna source {keys} covers group {group!r}: "
-            "set 'interna_subgroup: N.N.N' in .state/student.yaml "
-            "(e.g. 2.2.2) to select one Podgrupa"
+            "set 'interna_subgroup: \"N.N\"' (whole ćwiczeniowa group union) "
+            "or '\"N.N.N\"' (one Podgrupa) in .state/student.yaml "
+            '(e.g. "2.2" or "2.2.2"; quote the value)'
         )
-    if not SUBGROUP_PATTERN.match(interna_subgroup):
+    if not USER_SUBGROUP_PATTERN.match(interna_subgroup):
         raise ValueError(
             f"invalid 'interna_subgroup' {interna_subgroup!r} in .state/student.yaml: "
-            "expected N.N.N (e.g. 2.2.2)"
+            'expected "N.N" (whole ćwiczeniowa group union, e.g. "2.2") '
+            'or "N.N.N" (one Podgrupa, e.g. "2.2.2"); quote the value'
         )
     dean = interna_subgroup.split(".")[0]
     if not matches_group(dean, group):

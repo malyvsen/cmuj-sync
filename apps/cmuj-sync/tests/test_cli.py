@@ -476,6 +476,50 @@ def test_run_interna_with_subgroup_parses_only_that_podgrupa(monkeypatch, capsys
     assert "would upsert 2 events for group 8A" in capsys.readouterr().out
 
 
+def test_run_interna_with_prefix_parses_whole_cwiczeniowa_group(monkeypatch, capsys):
+    source = interna_source()
+    monkeypatch.setattr(cli_module, "list_sources", lambda: [source])
+    monkeypatch.setattr(cli_module, "fetch_url", lambda url: b"data")
+
+    def fake_interna(data, source, subgroup=None):
+        assert source.key == "interna-iv"
+        assert subgroup == "8.1"
+        return [
+            Event(
+                title="Choroby wewnętrzne KChSN (blok 8)",
+                start=datetime(2026, 10, 6, 8, 0, tzinfo=WARSAW_TZ),
+                end=datetime(2026, 10, 6, 13, 30, tzinfo=WARSAW_TZ),
+                source_ref=SourceRef(url=source.url),
+                group="8",
+                year="IV",
+                subject="Choroby wewnętrzne",
+                description="8.1 union collapsed to dean 8",
+            ),
+        ]
+
+    monkeypatch.setattr(cli_module, "parse_interna", fake_interna)
+    stub_student(monkeypatch, "IV", "8A", "8.1")
+    assert main(["run", "--dry-run"]) == 0
+    assert "would upsert 1 events for group 8A" in capsys.readouterr().out
+
+
+def test_run_interna_prefix_with_wrong_dean_fails(monkeypatch, capsys):
+    dean_two = Source(
+        key="interna-iv",
+        url="https://example.invalid/interna.pdf",
+        kind="interna",
+        academic_year="2026/2027",
+        year="IV",
+        groups=("2",),
+        current=True,
+    )
+    monkeypatch.setattr(cli_module, "list_sources", lambda: [dean_two])
+    monkeypatch.setattr(cli_module, "fetch_url", lambda url: b"data")
+    stub_student(monkeypatch, "IV", "2C", "8.1")
+    assert main(["run", "--dry-run"]) == 1
+    assert "8.1" in capsys.readouterr().err
+
+
 def test_run_interna_subgroup_with_wrong_dean_fails(monkeypatch, capsys):
     dean_two = Source(
         key="interna-iv",

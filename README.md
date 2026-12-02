@@ -13,7 +13,9 @@ Put your identity in `.state/student.yaml`:
 ```yaml
 year: IV
 group: 8A
-interna_subgroup: 8.1.1  # omit when no covering Interna source
+# Whole ćwiczeniowa group union ("8.1") or one Podgrupa ("8.1.1"); quote it.
+# Omit when no covering Interna source.
+interna_subgroup: "8.1"
 ```
 
 ```sh
