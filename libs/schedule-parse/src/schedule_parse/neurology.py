@@ -14,7 +14,7 @@ from cmuj_sources import Source
 from openpyxl.cell.cell import Cell
 from openpyxl.worksheet.worksheet import Worksheet
 
-from .presentation import neurology_title
+from .presentation import JOIN_NOTE_DESCRIPTION, neurology_title
 from .shared import academic_start_year, check_file_groups, is_past_block
 
 logger = logging.getLogger(__name__)
@@ -343,6 +343,7 @@ def _row_events(
     instructor_cells = [
         (group, row[column - 1].value) for group, column in subgroup_items
     ]
+    kind_inferred = not kind
     if not kind:
         kind = _typeless_kind(row, header, instructor_cells)
         if kind is None:
@@ -360,6 +361,8 @@ def _row_events(
         if text.casefold() == "brak":
             continue
         instructor, embedded_place = _parse_instructor(text)
+        if kind_inferred:
+            instructor = JOIN_NOTE_DESCRIPTION
         events.append(
             Event(
                 title=title,

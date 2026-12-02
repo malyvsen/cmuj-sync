@@ -19,7 +19,16 @@ def seminar_title(subject: str, unit_code: str, dean: str) -> str:
 
 
 def neurology_title(subject: str, kind: str, topic: str | None) -> str:
-    """Department schedule title, with an optional seminar topic."""
+    """Department schedule title, with an optional seminar topic.
+
+    A topic repeating the kind is not repeated, keeping the topic's casing.
+    """
     if topic:
+        if topic.casefold() == kind.casefold():
+            return f"{subject}: {topic}"
         return f"{subject} {kind}: {topic}"
     return f"{subject} {kind}"
+
+
+#: Human schedule note for rows whose kind came from a join note.
+JOIN_NOTE_DESCRIPTION = "Ćwiczenia z innymi grupami WL"

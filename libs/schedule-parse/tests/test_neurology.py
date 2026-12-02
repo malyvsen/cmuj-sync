@@ -537,8 +537,8 @@ def test_join_note_names_exercises_without_a_type():
         ("2C", "Neurologia ćwiczenia"),
         ("2C", "Neurologia ćwiczenia"),
     ]
-    assert events[0].description == "ĆWICZEŃ"
-    assert events[1].description == "Z INNYMI GRUPAMI WL"
+    assert events[0].description == "Ćwiczenia z innymi grupami WL"
+    assert events[1].description == "Ćwiczenia z innymi grupami WL"
 
 
 def test_past_row_with_missing_type_skipped(source):

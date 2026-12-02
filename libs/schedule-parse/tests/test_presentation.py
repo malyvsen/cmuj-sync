@@ -36,3 +36,20 @@ def test_neurology_title_with_topic():
         neurology_title("Neurologia", "seminarium", "Układ ruchowy")
         == "Neurologia seminarium: Układ ruchowy"
     )
+    assert (
+        neurology_title("Neurologia", "seminarium", "SM") == "Neurologia seminarium: SM"
+    )
+
+
+def test_neurology_title_dedupes_kind_topic():
+    assert (
+        neurology_title("Neurologia", "neuropatologia", "Neuropatologia")
+        == "Neurologia: Neuropatologia"
+    )
+
+
+def test_neurology_title_dedupe_is_case_insensitive():
+    assert (
+        neurology_title("Neurologia", "Neuropatologia", "neuropatologia")
+        == "Neurologia: neuropatologia"
+    )
